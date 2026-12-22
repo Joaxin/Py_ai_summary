@@ -38,7 +38,7 @@ python summarize_text_forAI.py -d /path/to/project
 - **Windows**：双击 `ai-summary-gui.pyw`。如果没关联 `.pyw`，双击 `ai-summary-gui.bat` 也行。
 - **macOS / Linux**：`python3 ai-summary-gui.pyw`
 
-界面里把平时常用的都放进去了：最近用过的目录、日/夜间切换（也可设 `AI_SUMMARY_THEME=dark|light`）、勾选排除目录、只读预览文件列表（可放大点选）、仅复制到剪贴板、查看 `.ai-summary.json` 覆盖了哪些项等。其中「预设…」里放了 30 个常见 AI Agent 全局配置目录，按需追加，不影响默认规则。
+界面里把平时常用的都放进去了：最近用过的目录、勾选排除目录、只读预览文件列表（可放大点选）、仅复制到剪贴板、查看 `.ai-summary.json` 覆盖了哪些项等。其中「预设…」里放了 30 个常见 AI Agent 全局配置目录，按需追加，不影响默认规则。
 
 ### 挂到全局（可选）
 
@@ -159,7 +159,7 @@ ai-summary --load-config project.json
 | `--watch` | | 监听变化自动重跑（不会写进配置） | `False` |
 | `--watch-interval` | | `--watch` 轮询间隔（秒） | `1.0` |
 
-> 环境变量：`NO_COLOR`、`FORCE_COLOR=1`、`SUMMARIZE_TEXT_VERBOSE=1`、`AI_SUMMARY_THEME=dark|light`。
+> 环境变量：`NO_COLOR`、`FORCE_COLOR=1`、`SUMMARIZE_TEXT_VERBOSE=1`。
 
 </details>
 

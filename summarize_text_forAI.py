@@ -1485,6 +1485,10 @@ def _looks_like_generic_secret(value):
         return False
     if value.isdigit() and len(value) < 16:
         return False
+    # 纯小写字母/下划线、且不含数字的标识符（典型 snake_case 变量名）几乎不可能是密钥；
+    # 含数字或大小写混合的串仍会继续走熵判断，避免把 ab12cd34ef56 这类真实密钥漏掉。
+    if re.fullmatch(r"[a-z_]+", value):
+        return False
     return shannon_entropy(value) >= 2.5
 
 
@@ -1595,7 +1599,7 @@ _SECRET_RULES = (
             r"(?im)^[ \t]*(?:export[ \t]+)?"
             r"([A-Za-z_][A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY|"
             r"ACCESS[_-]?KEY|PRIVATE[_-]?KEY|CLIENT[_-]?SECRET)[A-Za-z0-9_]*)"
-            r"[ \t]*[=:][ \t]*([^\s#'\"]{8,})[ \t]*(?:#.*)?$"
+            r"[ \t]*[=:][ \t]*([^\s#'\"()\[\]{},;]{8,})[ \t]*(?:#.*)?$"
         ),
         2,
         _looks_like_generic_secret,
@@ -1619,7 +1623,7 @@ _SECRET_RULES = (
         re.compile(
             r"(?im)^[ \t]*(?:export[ \t]+)?"
             r"(PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|"
-            r"CLIENT[_-]?SECRET)[ \t]*[=:][ \t]*([^\s#'\"]{12,})[ \t]*(?:#.*)?$"
+            r"CLIENT[_-]?SECRET)[ \t]*[=:][ \t]*([^\s#'\"()\[\]{},;]{12,})[ \t]*(?:#.*)?$"
         ),
         2,
         _looks_like_generic_secret,

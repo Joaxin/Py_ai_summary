@@ -125,79 +125,14 @@ def save_recent_directories(paths):
     except Exception:
         pass
 
-# ---- 配色（双主题）----
-# 视觉参照 GPUI / Zed：炭灰底 + 细分隔线 + 克制的单一强调色 + 高信息密度，
+# ---- 配色（固定浅色）----
+# 视觉参照 GPUI / Zed：浅色外壳 + 细分隔线 + 克制的单一强调色 + 高信息密度，
 # 不做 Fluent 那种大圆角与亚克力。Tkinter 画不了真圆角，所以"卡片感"一律靠
 # 1px 分隔线与色差表达，不靠阴影。
-# 下面的模块级名字是**当前生效主题的快照**，由 apply_theme() 在模块导入期注入
-# （见 THEMES 之后的那次裸调用）：控件颜色与函数默认参数都在它之后才求值。
-# 才创建，因此改这里不够、必须在启动时 globals().update()；两处要一起看。
+# 下面的模块级名字是当前主题的快照，由 apply_theme() 在模块导入期注入一次：
+# 控件颜色与函数默认参数都在它之后才求值，晚一步就会 NameError。
 THEMES = {
-    # Zed 风格深色：低饱和炭黑，文字用偏冷的浅灰而非纯白（纯白在暗底上刺眼）
-    "dark": {
-        "THEME_NAME": "dark",
-        "BG": "#17181d",           # 工作区底：比 Zed 的 #141519 略抬一档，避免糊成一片
-        "CARD": "#1f2027",         # 面板 / 卡片：靠色差分层，不加边框也分得清
-        "BORDER": "#33353f",       # 1px 分隔线
-        "TEXT": "#d3d7e0",
-        "MUTED": "#868b98",
-        "ACCENT": "#5b9ad6",       # 唯一强调色：偏灰的蓝，避开高饱和
-        "ACCENT_HOVER": "#6fa8e0",
-        "ACCENT_PRESSED": "#4a83ba",
-        "ACCENT_SOFT": "#22313f",  # 选中行的底色 = 强调色的极低饱和版本
-        "SUCCESS": "#5aa87a",
-        "WARN": "#c79a52",
-        "DANGER": "#d16d70",
-        "LOG_BG": "#101116",
-        "LOG_FG": "#c3cad6",
-        "ROW_ALT": "#1b1c22",      # 斑马纹：深色下用极轻的明度台阶，不用边框
-        "ROW_HOVER": "#26272f",
-        "FIELD_BG": "#141519",     # 输入框比卡片再暗一档，形成"可写入"的凹陷感
-        # 以下为语义角色色：样式块里原先是一堆 #94a3b8/#f1f5f9 之类的字面量，
-        # 那些其实是浅色主题的专用值，直接留着会让深色界面"花掉"，故一律命名。
-        "INPUT_BG": "#141519",
-        "INPUT_DISABLED_BG": "#1a1b20",
-        "DISABLED_FG": "#5c616d",
-        "HAIRLINE": "#3f424d",     # hover 时的分隔/描边，比 BORDER 亮一档
-        "ON_ACCENT": "#ffffff",
-        "ON_ACCENT_SOFT": "#cfe2f5",
-        "BTN_SOFT_HOVER": "#2a2b34",
-        "BTN_SOFT_PRESS": "#323341",
-        "BTN_SOFT_TEXT": "#c9cedb",
-        "PROGRESS_TROUGH": "#2b2c35",
-        # 按钮禁用态：原实现把 8 个字面量直接写死在样式调用里，这里逐位命名
-        "PRIMARY_DISABLED_BG": "#22313f",
-        "PRIMARY_DISABLED_FG": "#5c616d",
-        "SOFT_DISABLED_BG": "#26272f",
-        "SOFT_DISABLED_FG": "#5c616d",
-        "TOOL_HOVER": "#2a2b34",
-        "TOOL_PRESS": "#323341",
-        "TOOL_DISABLED_BG": "#1f2027",
-        "TOOL_DISABLED_FG": "#5c616d",
-        # 表头 / 滚动条：深色下若沿用浅灰会非常扎眼，这两组是必须的
-        "HEADING_BG": "#1a1b21",
-        "HEADING_ACTIVE": "#26272f",
-        "SCROLL_TROUGH": "#17181d",
-        "SCROLL_THUMB": "#3f424d",
-        "SCROLL_ARROW": "#868b98",
-        # 分隔线：原先写死 #edf2f7（近白），深色下会在卡片上划出白线
-        "SEPARATOR": "#2e303a",
-        # 标签页：选中态必须比未选中**更亮**。直接复用 CARD/HEADING_ACTIVE 时
-        # 深色下关系会反过来（选中 #1f2027 比未选中 #26272f 更暗），主次颠倒。
-        "TAB_BG": "#1a1b21",
-        "TAB_ACTIVE_BG": "#2f3140",
-        "TAB_HOVER": "#24252d",
-        # 日志区固定是终端观感（两套主题的 LOG_BG 都偏暗），所以这些值深浅同值，
-        # 但必须进 THEMES：否则将来给浅色主题换 LOG_BG 时它们不会跟着走。
-        "LOG_SCROLL_THUMB": "#334155",
-        "LOG_SCROLL_ARROW": "#94a3b8",
-        "LOG_SELECT_BG": "#334155",
-        "LOG_SELECT_FG": "#f8fafc",
-        "LOG_ERROR": "#f87171",
-        "LOG_WARN": "#fbbf24",
-        "LOG_OK": "#34d399",
-    },
-    # 浅色主题：沿用原有取值，保证老用户看到的还是熟悉的那套
+    # 浅色主题（唯一主题）：沿用原有取值，保证老用户看到的还是熟悉的那套
     "light": {
         "THEME_NAME": "light",
         "BG": "#eef2f7",
@@ -216,7 +151,7 @@ THEMES = {
         "LOG_FG": "#dbe4f0",
         "ROW_ALT": "#f5f8fc",
         "ROW_HOVER": "#e8f0fb",
-        "FIELD_BG": "#ffffff",
+        "FIELD_BG": "#f8fafc",
         # 浅色下这些值就是改造前散落在样式块里的字面量，取回来是为了让浅色主题
         # 与改造前逐像素一致——重构不该顺带改变已有观感。
         "INPUT_BG": "#ffffff",
@@ -257,69 +192,16 @@ THEMES = {
         "LOG_OK": "#34d399",
     },
 }
-DEFAULT_THEME = "dark"
+DEFAULT_THEME = "light"
 
 
-def resolve_theme_name(raw=None):
-    """主题优先级：显式参数 > 环境变量 AI_SUMMARY_THEME > 已保存偏好 > 默认深色。"""
-    for value in (
-        raw,
-        os.environ.get("AI_SUMMARY_THEME"),
-        _load_theme_preference(),
-    ):
-        if isinstance(value, str) and value.strip().lower() in THEMES:
-            return value.strip().lower()
-    return DEFAULT_THEME
+def apply_theme():
+    """把（唯一的）浅色主题写进模块级全局名（BG / CARD / MUTED / ACCENT ...）。
 
-
-THEME_FILE = HISTORY_DIR / "gui_theme.json"
-
-
-def _load_theme_preference():
-    """读取上次选择的主题；文件缺失或损坏时返回 None（静默，主题不是关键路径）。"""
-    try:
-        data = json.loads(THEME_FILE.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return None
-    if isinstance(data, dict):
-        return data.get("theme")
-    return None
-
-
-def save_theme_preference(name):
-    """原子写入主题偏好，与 save_recent_directories 同一套容错口径。"""
-    if name not in THEMES:
-        return
-    try:
-        HISTORY_DIR.mkdir(parents=True, exist_ok=True)
-        tmp_path = THEME_FILE.with_suffix(".tmp")
-        tmp_path.write_text(
-            json.dumps({"theme": name}, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-            newline="\n",
-        )
-        os.replace(tmp_path, THEME_FILE)
-    except Exception:
-        pass
-
-
-def apply_theme(name=None):
+    必须在模块导入期调用一次：颜色名会被大量函数默认参数引用（如 `color=MUTED`），
+    这些默认值在 def 执行时（模块导入期）就求值，晚一步就 NameError、GUI 起不来。
     """
-    把某套主题写进模块级全局名（BG / CARD / MUTED / ACCENT ...）。
-
-    调用时点有两处，缺一不可：
-      1) **模块级**，紧跟本函数定义 —— 必须最早。因为颜色名不只被控件构造引用，
-         还被大量**函数默认参数**引用（如 `def _set_status(self, text, color=MUTED)`、
-         `bg=CARD` 写在 def 行上）。Python 的默认参数值是在 def 语句执行时求值的，
-         也就是类体执行时（模块导入期）就定型了；那时若名字不存在就直接
-         NameError，整个 GUI 起不来。
-      2) `SummaryGUI.__init__` 里建控件之前再调一次，用于把 self.theme 定下来。
-         第 1 步已经按 env / 偏好解析过主题，所以这里只是幂等复核，
-         并不负责"让控件变色"。
-
-    注意：已经建好的控件不会自动变色，切换主题必须重建 UI。
-    """
-    palette = THEMES.get(resolve_theme_name(name), THEMES[DEFAULT_THEME])
+    palette = THEMES[DEFAULT_THEME]
     globals().update(palette)
     return palette["THEME_NAME"]
 
@@ -343,7 +225,7 @@ def pick_font(candidates):
 class _ToolTip:
     """悬停提示：把低频说明从界面上挪走，换回纵向空间。零第三方依赖。
 
-    颜色在 `_show()` 里读全局名，所以切换主题后新弹出的提示自动跟主题走。
+    颜色在 `_show()` 里读全局名，所以调整配色后新弹出的提示会自动跟随。
     """
 
     _current = None
@@ -453,8 +335,8 @@ class CollapsibleSection(tk.Frame):
             widget.configure(bg=color)
 
     def _on_enter(self, _event=None):
-        # 写死 #f8fafc 时，深色主题下鼠标一划标题条就刷成近白色，字直接看不见。
-        # BTN_SOFT_HOVER 两套主题的取值本来就与这里需要的悬停色一致。
+        # 悬停色不要写死近白色字面量，否则某些状态下标题条会被刷成近白、字看不清。
+        # 用语义色 BTN_SOFT_HOVER，配色调整时自动跟随。
         self._paint_header(BTN_SOFT_HOVER)
 
     def _on_leave(self, _event=None):
@@ -850,7 +732,7 @@ class SummaryGUI:
         self._effective_config_window = None
 
         # 主题必须在任何控件创建之前落到模块全局：约 200 处 bg=CARD / fg=MUTED
-        # 是建控件时按名字求值的，晚一步就只有部分界面变色。
+        # 是建控件时按名字求值的，晚一步就会 NameError、界面起不全。
         self.theme = apply_theme()
         self._build_style()
         self._build_ui()
@@ -1125,7 +1007,7 @@ class SummaryGUI:
         self._build_footer(outer)
 
     def _build_footer(self, outer):
-        """底部一行：左说明 + 右主题切换。复用原本就存在的行，不新增高度。"""
+        """底部一行：左侧说明。复用原本就存在的行，不新增高度。"""
         ui = self.font_ui
         bar = tk.Frame(outer, bg=BG)
         bar.grid(row=5, column=0, sticky="ew")
@@ -1138,23 +1020,6 @@ class SummaryGUI:
             font=(ui, 8),
             anchor="w",
         ).grid(row=0, column=0, sticky="w")
-        self.btn_theme = ttk.Button(
-            bar,
-            text=self._theme_button_text(),
-            style="Soft.TButton",
-            width=11,
-            command=self.toggle_theme,
-        )
-        self.btn_theme.grid(row=0, column=1, sticky="e")
-        _ToolTip(
-            self.btn_theme,
-            "在深色与日间浅色之间切换；选择会被记住，下次启动沿用它",
-            font_ui=ui,
-        )
-
-    def _theme_button_text(self):
-        """按钮显示**要切去**的那个模式，而不是当前模式，避免点了没反应的感觉。"""
-        return "☀  日间模式" if THEME_NAME == "dark" else "☾  夜间模式"
 
     def _build_project_card(self, outer):
         ui = self.font_ui
@@ -1185,7 +1050,7 @@ class SummaryGUI:
         )
         _ToolTip(
             self.dir_combo,
-            "支持历史下拉，选中即填入；多个值用逗号分隔",
+            "支持历史下拉，选中即填入；此处只填单个项目目录",
             font_ui=ui,
         )
         self.dir_combo.bind(
@@ -1325,6 +1190,7 @@ class SummaryGUI:
         self.var_content_rules = tk.StringVar(value="")
         self.var_max_files = tk.StringVar(value="0")
         self.var_max_total_size = tk.StringVar(value="")
+        self.var_max_depth = tk.StringVar()
 
         fields = tk.Frame(options, bg=CARD)
         fields.pack(fill="x")
@@ -1405,6 +1271,11 @@ class SummaryGUI:
             3, "正文总大小上限 (如 20mb；留空不限)",
             lambda p: ttk.Entry(p, textvariable=self.var_max_total_size),
             row=2,
+        )
+        make_field(
+            0, "目录层级上限 (0=不限)",
+            lambda p: ttk.Entry(p, textvariable=self.var_max_depth),
+            row=3,
         )
 
         tk.Frame(options, bg=SEPARATOR, height=1).pack(fill="x", pady=(12, 10))
@@ -1558,171 +1429,10 @@ class SummaryGUI:
         self.progress.stop()
         self.progress.configure(mode="determinate", value=0)
 
-    # ------------------------------------------------------------------
-    # 运行时切换主题
-    # ------------------------------------------------------------------
-    # tk 原生控件的颜色是**构造时**写死的，不跟 ttk.Style 走；99 处 tk.Frame/Label/Text
-    # 也不可能逐个记名字，所以这里按"旧色值 -> 新色值"整表替换遍历一遍控件树。
-    _RECOLOUR_OPTIONS = (
-        "background",
-        "foreground",
-        "highlightbackground",
-        "highlightcolor",
-        "insertbackground",
-        "selectbackground",
-        "selectforeground",
-        "troughcolor",
-        "activebackground",
-        "activeforeground",
-        "disabledforeground",
-        "readonlybackground",
-        "buttonbackground",
-    )
-    # 同一套主题里一个十六进制值可能被多个语义键共用（深色 #26272f 既是 ROW_HOVER
-    # 又是 HEADING_ACTIVE，浅色 #ffffff 既是 CARD 又是 FIELD_BG）。按此顺序先到先得，
-    # 把"大面积表面色"排在前面，避免整片卡片被映射成少数派颜色。
-    _RECOLOUR_PRIORITY = (
-        "BG",
-        "CARD",
-        "FIELD_BG",
-        "LOG_BG",
-        "ROW_ALT",
-        "HEADING_BG",
-        "SEPARATOR",
-        "PROGRESS_TROUGH",
-        "ACCENT_SOFT",
-        "TEXT",
-        "MUTED",
-        "LOG_FG",
-        "ACCENT",
-        "SUCCESS",
-        "WARN",
-        "DANGER",
-        "ON_ACCENT",
-    )
-    # tk.Text（预览正文 / 日志正文）专用：这两类控件建的时候用的是 FIELD_BG 或 LOG_BG，
-    # 而浅色下 FIELD_BG 与 CARD 同为 #ffffff，所以必须让 FIELD_BG 先占住这个旧色值。
-    _TEXT_PRIORITY = (
-        "FIELD_BG",
-        "LOG_BG",
-        "BG",
-        "CARD",
-        "ROW_ALT",
-        "HEADING_BG",
-        "SEPARATOR",
-        "PROGRESS_TROUGH",
-        "ACCENT_SOFT",
-        "TEXT",
-        "MUTED",
-        "LOG_FG",
-        "ACCENT",
-        "SUCCESS",
-        "WARN",
-        "DANGER",
-        "ON_ACCENT",
-    )
-
-    def _theme_delta(self, src_name, dst_name, priority=None):
-        src = THEMES.get(src_name) or {}
-        dst = THEMES.get(dst_name) or {}
-        delta = {}
-        for key in (priority or self._RECOLOUR_PRIORITY):
-            old = src.get(key)
-            new = dst.get(key)
-            if isinstance(old, str) and isinstance(new, str):
-                delta.setdefault(old.lower(), new)
-        return delta
-
-    def _recolour_widgets(self, delta, text_delta=None):
-        """把控件树上能识别的旧主题色换成新主题色；识别不到的（自绘 / 中性色）保持原样。
-
-        浅色主题里 CARD 与 FIELD_BG 同为 #ffffff（要保证浅色与改造前逐像素一致，不能改），
-        于是"一个旧色值对两个语义"。tk.Text（预览 / 日志正文）单独用一份把 FIELD_BG
-        排在前面的映射表，否则切回深色时它们会被当成普通卡片底色、差一档亮度。
-        """
-        stack = [self.root]
-        changed = 0
-        while stack:
-            widget = stack.pop()
-            try:
-                stack.extend(widget.winfo_children())
-            except Exception:
-                pass
-            for option in self._RECOLOUR_OPTIONS:
-                try:
-                    current = str(widget.cget(option)).strip().lower()
-                except Exception:
-                    continue  # 该控件没有这个配置项
-                table = delta
-                if option == "background" and text_delta and isinstance(widget, tk.Text):
-                    table = text_delta
-                target = table.get(current)
-                if not target:
-                    continue
-                try:
-                    widget.configure(**{option: target})
-                    changed += 1
-                except Exception:
-                    pass
-        return changed
-
-    def _reapply_tag_colors(self):
-        """tag_configure 的颜色存在 Treeview/Text 内部，遍历不到，只能按当前全局色重设。"""
-        ui = self.font_ui
-        specs = (
-            ("exclude_tree", {
-                "folder": (TEXT, (ui, 9, "bold")),
-                "excluded": (ACCENT, None),
-                "blocked": (MUTED, None),
-                "partial": (WARN, None),
-                "normal": (TEXT, None),
-                "placeholder": (MUTED, None),
-            }),
-            ("preview_tree", {
-                "folder": (TEXT, (ui, 9, "bold")),
-                "included": (SUCCESS, None),
-                "skipped": (WARN, None),
-                "other": (MUTED, None),
-                "placeholder": (MUTED, None),
-            }),
-            ("log", {
-                "error": (LOG_ERROR, None),
-                "warn": (LOG_WARN, None),
-                "ok": (LOG_OK, None),
-            }),
-        )
-        for attr, tags in specs:
-            widget = getattr(self, attr, None)
-            if widget is None:
-                continue
-            for tag, (color, font) in tags.items():
-                try:
-                    widget.tag_configure(tag, foreground=color, font=font) if font \
-                        else widget.tag_configure(tag, foreground=color)
-                except Exception:
-                    pass
-
-    def toggle_theme(self):
-        src = THEME_NAME
-        dst = "light" if src == "dark" else "dark"
-        delta = self._theme_delta(src, dst)
-        text_delta = self._theme_delta(src, dst, self._TEXT_PRIORITY)
-        apply_theme(dst)                 # 先换全局语义名，后面所有重绘都读它
-        save_theme_preference(dst)
-        self.theme = dst
-        self._build_style()              # ttk 全局样式：Entry / Treeview / Button / 页签
-        self._recolour_widgets(delta, text_delta)  # tk 原生控件逐色替换
-        self._reapply_tag_colors()       # 行内标签色
-        try:
-            self.btn_theme.configure(text=self._theme_button_text())
-        except Exception:
-            pass
-        self._set_status("已切换到{}主题".format("日间浅色" if dst == "light" else "深色"))
-        _ToolTip._hide()
 
     def _set_status(self, text, color=None):
         # 不能写 color=MUTED：默认参数在类体执行时（模块导入期）就定型了，
-        # 切换主题后仍会用旧色值。改成运行时取全局名。
+        # （即使固定浅色，仍按名运行时取值，方便以后调色时默认参数同步）。
         self.status.set(text)
         self.status_label.configure(fg=MUTED if color is None else color)
 
@@ -2048,6 +1758,7 @@ class SummaryGUI:
             self.var_split_size,
             self.var_max_files,
             self.var_max_total_size,
+            self.var_max_depth,
             self.var_secret_action,
             self.var_secret_scan,
             self.var_line_numbers,
@@ -2119,6 +1830,7 @@ class SummaryGUI:
             self.var_content_rules,
             self.var_max_files,
             self.var_max_total_size,
+            self.var_max_depth,
             self.var_secret_action,
             self.var_changed_base,
             self.var_include_log,
@@ -3434,6 +3146,7 @@ class SummaryGUI:
         self.var_split_size.set("" if not split_default else str(split_default))
         self.var_content_rules.set("")
         self.var_max_files.set(str(parser.get_default("max_files") or 0))
+        self.var_max_depth.set(str(parser.get_default("max_depth") or 12))
         max_total_default = parser.get_default("max_total_size") or 0
         # 显示成 8.00 MB 而不是裸字节 8388608：parse_size_arg 能原样解析回来（已实测往返一致）
         self.var_max_total_size.set(
@@ -4183,18 +3896,21 @@ class SummaryGUI:
             max_sim = int(self.var_max_sim.get().strip() or "0")
             token_budget = int(self.var_token_budget.get().strip() or "0")
             max_files = int(self.var_max_files.get().strip() or "0")
+            max_depth = int(self.var_max_depth.get().strip() or "0")
             include_log = int(self.var_include_log.get().strip() or "0")
-        except ValueError:
+        except ValueError as exc:
             raise ValueError(
                 "单文件读取上限 / 相似度文件上限 / Token 预算 / "
-                "最多文件数 / git log 条数必须是整数。"
-            )
+                "最多文件数 / 目录层级上限 / git log 条数必须是整数。"
+            ) from exc
         if max_read < 0 or max_sim < 0:
             raise ValueError("大小上限不能为负数。")
         if token_budget < 0:
             raise ValueError("Token 预算不能为负数（0 表示不限）。")
         if max_files < 0:
             raise ValueError("最多写入文件数不能为负数（0 表示不限）。")
+        if max_depth < 0:
+            raise ValueError("目录层级上限不能为负数（0 表示不限）。")
         if include_log < 0:
             raise ValueError("git log 条数不能为负数。")
 
@@ -4255,6 +3971,7 @@ class SummaryGUI:
         d_max_read = int(parser.get_default("max_read_size") or 0)
         d_max_sim = int(parser.get_default("max_sim_size") or 0)
         d_max_files = int(parser.get_default("max_files") or 0)
+        d_max_depth = int(parser.get_default("max_depth") or 0)
         d_max_total = int(parser.get_default("max_total_size") or 0)
 
         argv = ["-d", directory, "--no-color"]
@@ -4293,6 +4010,8 @@ class SummaryGUI:
             argv += ["--max-files", str(max_files)]
         if max_total != d_max_total:
             argv += ["--max-total-size", str(max_total)]
+        if max_depth != d_max_depth:
+            argv += ["--max-depth", str(max_depth)]
         if not secret_scan:
             argv.append("--no-secret-check")
         elif secret_action != "redact":
