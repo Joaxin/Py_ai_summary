@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# 生成产物与备份
+summary.txt
+*.bak
+*.tmp
+*.tmp_*
+
+# 系统文件
+.DS_Store
+Thumbs.db
