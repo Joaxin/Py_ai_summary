@@ -45,7 +45,6 @@ import shutil
 import fnmatch
 import hashlib
 import argparse
-import contextlib
 import subprocess
 import tempfile
 import tokenize
@@ -176,7 +175,7 @@ _ENTRY_NAMES = {
 # ".eslintrc.js" 这种带点的形式——"eslintrc.js" 永远匹配不上。
 _MANIFEST_NAMES = {
     # JS/TS 清单与构建配置
-    "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
+    "package.json",
     "tsconfig.json", "jsconfig.json", "deno.json",
     "vite.config.js", "vite.config.ts", "vite.config.mts", "vitest.config.ts",
     "webpack.config.js", "rollup.config.js", "babel.config.js",
@@ -185,13 +184,13 @@ _MANIFEST_NAMES = {
     "postcss.config.js", "nest-cli.json", "angular.json",
     # Python 清单
     "pyproject.toml", "requirements.txt", "setup.py", "setup.cfg",
-    "requirements-dev.txt", "pipfile", "pipfile.lock", "poetry.lock", "uv.lock",
+    "requirements-dev.txt", "pipfile",
     "ruff.toml", "mypy.ini", "pytest.ini", "tox.ini", "noxfile.py", "conftest.py",
     # 其他语言/生态
-    "go.mod", "go.work", "cargo.toml", "cargo.lock", "pom.xml",
+    "go.mod", "go.work", "cargo.toml", "pom.xml",
     "build.gradle", "build.gradle.kts", "settings.gradle", "build.sbt",
-    "composer.json", "gemfile", "gemfile.lock", "pubspec.yaml", "mix.exs",
-    "cmakelists.txt", "meson.build", "dir.build.props", "global.json",
+    "composer.json", "gemfile", "pubspec.yaml", "mix.exs",
+    "cmakelists.txt", "meson.build", "directory.build.props", "global.json",
     # 容器 / CI / 构建
     "dockerfile", "containerfile", "docker-compose.yml", "docker-compose.yaml",
     "compose.yml", "compose.yaml", "makefile", "gnumakefile", "justfile",
@@ -199,8 +198,14 @@ _MANIFEST_NAMES = {
     ".travis.yml", "azure-pipelines.yml",
     # 版本控制与元信息
     ".gitignore", ".gitattributes", ".gitmodules", ".dockerignore",
-    ".nvmrc", ".nvmuse", ".python-version", ".tool-versions",
-    "manifest.json", "webmanifest",
+    ".nvmrc", ".node-version", ".python-version", ".tool-versions",
+    "manifest.json",
+}
+# 锁文件体量大、信息密度低：降到 other 档，避免截断时挤掉业务源码
+_LOCKFILE_NAMES = {
+    "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb",
+    "pipfile.lock", "poetry.lock", "uv.lock", "cargo.lock",
+    "composer.lock", "gemfile.lock", "go.sum", "renv.lock",
 }
 _CORE_DIR_HINTS = (
     "src/", "app/", "lib/", "pkg/", "internal/", "cmd/", "api/", "apis/",
@@ -373,6 +378,8 @@ def classify_file_bucket(rel_path):
     # 归进入口档会把第一档淹没，反而挤掉真正的主干文件。
     if base == "__init__.py":
         return "core", _BUCKET_RANK["core"]
+    if base in _LOCKFILE_NAMES:
+        return "other", _BUCKET_RANK["other"]
     if base in _ENTRY_NAMES:
         # components/Button/index.ts 这类 barrel 文件只是再导出，深层的不该和真正的入口同档
         if stem == "index" and depth > 2:
@@ -397,7 +404,24 @@ def classify_file_bucket(rel_path):
     return "other", _BUCKET_RANK["other"]
 
 
-def sort_by_importance(rel_paths, root_dir=None):
+def _stat_info(file_path, stat_cache=None):
+    """os.stat 的可选缓存版本：同一路径在一次扫描中只 stat 一次。"""
+    if stat_cache is None:
+        return os.stat(file_path)
+    key = os.path.normcase(os.path.abspath(file_path))
+    cached = stat_cache.get(key)
+    if cached is None:
+        try:
+            cached = os.stat(file_path)
+        except OSError:
+            cached = False
+        stat_cache[key] = cached
+    if cached is False:
+        raise OSError(f"无法读取文件状态：{file_path}")
+    return cached
+
+
+def sort_by_importance(rel_paths, root_dir=None, stat_cache=None):
     """
     按 (档号, 路径深度, 大小档, 路径) 稳定排序。
     深度越浅越靠近项目根，越可能是主干；大小只作为同深度内的次要 tie-break，
@@ -410,7 +434,10 @@ def sort_by_importance(rel_paths, root_dir=None):
         size_hint = 0
         if root_dir is not None:
             try:
-                size_hint = os.path.getsize(os.path.join(str(root_dir), rel.replace("/", os.sep)))
+                size_hint = _stat_info(
+                    os.path.join(str(root_dir), rel.replace("/", os.sep)),
+                    stat_cache,
+                ).st_size
             except Exception:
                 size_hint = 0
         # 同档、同深度内先按文件大小升序（大文件不该挤掉同级小文件），
@@ -882,7 +909,7 @@ def parse_exclude(value):
             and "/" not in item
             and item.lower() not in _HIDDEN_FILENAMES
         ):
-            exclude_patterns.add(fold(f"*{item}"))
+            exclude_patterns.add(fold(f"/*{item}" if root_anchor else f"*{item}"))
 
         # 4. 精确指定文件
         else:
@@ -1400,15 +1427,16 @@ def read_text_file(file_path, max_read_size=0, return_digest=False):
             )
 
         with open(file_path, "rb") as f:
-            raw = f.read()
+            head = f.read(8192)
+            if is_binary_content(head):
+                return result(None, None, "检测到二进制内容")
+            rest = f.read()
 
     except Exception as exc:
         return result(None, None, f"读取失败：{exc}")
 
+    raw = head + rest if rest else head
     digest = hashlib.sha256(raw).hexdigest() if return_digest else None
-
-    if is_binary_content(raw[:8192]):
-        return result(None, None, "检测到二进制内容", digest)
 
     content, encoding = decode_bytes(raw)
 
@@ -1485,11 +1513,93 @@ def _looks_like_generic_secret(value):
         return False
     if value.isdigit() and len(value) < 16:
         return False
-    # 纯小写字母/下划线、且不含数字的标识符（典型 snake_case 变量名）几乎不可能是密钥；
-    # 含数字或大小写混合的串仍会继续走熵判断，避免把 ab12cd34ef56 这类真实密钥漏掉。
+    return shannon_entropy(value) >= 2.5
+
+
+def _is_code_call_expr(value):
+    """识别纯小写标识符开头的函数调用/下标/属性链表达式（支持嵌套括号）。
+
+    支持嵌套括号与链式访问；括号必须配平，且整个表达式必须由调用/下标/属性链
+    构成（如 `sum(tokens.values())`），避免把源码赋值误当成 .env 密钥。
+    前缀含数字且唯一括号内仅数字（如 `ab12cd34(56)`）时仍按疑似密码处理。
+    """
+    ident_re = re.compile(r"[a-z_][a-z0-9_]*")
+    m = ident_re.match(value)
+    if not m:
+        return False
+    prefix = m.group(0)
+    pairs = {"(": ")", "[": "]", "{": "}"}
+
+    def skip_balanced(pos):
+        stack = []
+        inner_start = pos + 1
+        while pos < len(value):
+            ch = value[pos]
+            if ch in pairs:
+                stack.append(pairs[ch])
+            elif ch in ")]}":
+                if not stack or stack[-1] != ch:
+                    return -1, ""
+                stack.pop()
+                if not stack:
+                    return pos + 1, value[inner_start:pos]
+            pos += 1
+        return -1, ""
+
+    pos = m.end()
+    saw_group = False
+    first_group_end = -1
+    first_group_inner = ""
+    while pos < len(value):
+        ch = value[pos]
+        if ch == ".":
+            m2 = ident_re.match(value, pos + 1)
+            if not m2:
+                return False
+            pos = m2.end()
+        elif ch in "([{":
+            end, inner = skip_balanced(pos)
+            if end < 0:
+                return False
+            if not saw_group:
+                first_group_end = end
+                first_group_inner = inner
+            saw_group = True
+            pos = end
+        else:
+            return False
+    if not saw_group:
+        return False
+    if (
+        first_group_end == len(value)
+        and any(c.isdigit() for c in prefix)
+        and first_group_inner.isdigit()
+    ):
+        return False
+    return True
+
+
+def _looks_like_unquoted_env_secret(value):
+    """未加引号的 .env 值：纯 snake_case 标识符 / 代码表达式不当作密钥。
+
+    带引号的字面量不走这里——引号里不会出现“变量名”，纯小写也可能就是真实密码，
+    所以引号规则仍交给 _looks_like_generic_secret 走熵判断。
+
+    未加引号的值现在允许包含 `()[]{};` 等字符（真实密码常见），因此额外排除
+    `get_password()` / `config[0]` / 嵌套调用等代码表达式，以及源码里跨行调用、
+    容器开头或关键字参数尾逗号等未闭合片段，避免误脱敏。
+    """
+    value = value.strip()
     if re.fullmatch(r"[a-z_]+", value):
         return False
-    return shannon_entropy(value) >= 2.5
+    if value.endswith(("(", "[", "{", ",")):
+        return False
+    expr = value[:-1] if value.endswith(";") else value
+    if re.fullmatch(r"[a-z_][a-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+", expr):
+        return False
+    if _is_code_call_expr(expr):
+        return False
+    return _looks_like_generic_secret(value)
 
 
 def _looks_like_bearer_token(value):
@@ -1599,10 +1709,10 @@ _SECRET_RULES = (
             r"(?im)^[ \t]*(?:export[ \t]+)?"
             r"([A-Za-z_][A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY|"
             r"ACCESS[_-]?KEY|PRIVATE[_-]?KEY|CLIENT[_-]?SECRET)[A-Za-z0-9_]*)"
-            r"[ \t]*[=:][ \t]*([^\s#'\"()\[\]{},;]{8,})[ \t]*(?:#.*)?$"
+            r"[ \t]*[=:][ \t]*([^\s#'\"]{8,})[ \t]*(?:#.*)?$"
         ),
         2,
-        _looks_like_generic_secret,
+        _looks_like_unquoted_env_secret,
     ),
     (
         # 带前缀 + 引号值：引号内允许空格与 #，否则值里含这两者时整条漏掉。
@@ -1623,10 +1733,10 @@ _SECRET_RULES = (
         re.compile(
             r"(?im)^[ \t]*(?:export[ \t]+)?"
             r"(PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|"
-            r"CLIENT[_-]?SECRET)[ \t]*[=:][ \t]*([^\s#'\"()\[\]{},;]{12,})[ \t]*(?:#.*)?$"
+            r"CLIENT[_-]?SECRET)[ \t]*[=:][ \t]*([^\s#'\"]{12,})[ \t]*(?:#.*)?$"
         ),
         2,
-        _looks_like_generic_secret,
+        _looks_like_unquoted_env_secret,
     ),
     (
         # 裸名字 + 引号值（API_KEY="..."）：同样允许引号内的空格与 #。
@@ -1642,12 +1752,14 @@ _SECRET_RULES = (
     (
         "generic-secret",
         re.compile(
-            # \b 在 DB_PASSWORD 这类下划线变量名里不成立（_ 属于单词字符），改用显式边界。
-            r"(?i)(?<![a-z0-9])(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|"
-            r"access[_-]?key|auth[_-]?token|client[_-]?secret)(?![a-z0-9])\s*[:=]\s*"
-            r"(['\"])([^'\"\n]{8,})\1"
+            # 同时覆盖 JSON/字典引号键（"api_key": "..."）与普通赋值（password = "..."）
+            r"""(?i)(?:(["'])[a-z0-9_-]*(?:password|passwd|pwd|secret|token|"""
+            r"""api[_-]?key|apikey|access[_-]?key|auth[_-]?token|client[_-]?secret)\1"""
+            r"""|(?<![a-z0-9])(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|"""
+            r"""access[_-]?key|auth[_-]?token|client[_-]?secret)(?![a-z0-9]))"""
+            r"""\s*[:=]\s*(["'])([^"'\n]{8,})\2"""
         ),
-        2,
+        3,
         _looks_like_generic_secret,
     ),
 )
@@ -1685,9 +1797,14 @@ def scan_text_for_secrets(text):
     if not spans:
         return text, []
 
-    redacted = text
-    for start, end, rule_name, _line in reversed(spans):
-        redacted = redacted[:start] + f"[SECRET:{rule_name}]" + redacted[end:]
+    parts = []
+    cursor = 0
+    for start, end, rule_name, _line in spans:
+        parts.append(text[cursor:start])
+        parts.append(f"[SECRET:{rule_name}]")
+        cursor = end
+    parts.append(text[cursor:])
+    redacted = "".join(parts)
     findings = [(line, rule_name) for _start, _end, rule_name, line in spans]
     return redacted, findings
 
@@ -1771,6 +1888,15 @@ def _strip_c_style_comments(content):
     )
 
 
+def _strip_vue_comments(content):
+    """只清理 <script>/<style> 内的 C 族注释，避免 <template> 文案里的撇号导致错位。"""
+    return re.sub(
+        r"(?is)(<(?:script|style)\b[^>]*>)([\s\S]*?)(</(?:script|style)>)",
+        lambda m: m.group(1) + _strip_c_style_comments(m.group(2)) + m.group(3),
+        content,
+    )
+
+
 def simplify_content(content, mode, ext):
     """
     内容精简：
@@ -1796,9 +1922,10 @@ def simplify_content(content, mode, ext):
             ".cpp",
             ".h",
             ".hpp",
-            ".vue",
         }:
             content = _strip_c_style_comments(content)
+        elif ext == ".vue":
+            content = _strip_vue_comments(content)
 
         if ext == ".py":
             content = _strip_python_comments(content)
@@ -1853,6 +1980,46 @@ def build_shingles(tokens, n=5):
     if len(tokens) <= n:
         return {" ".join(tokens)}
     return {" ".join(tokens[i : i + n]) for i in range(len(tokens) - n + 1)}
+
+
+# 64 位滚动指纹参数（奇数乘子；对 2^64 取模）
+_SHINGLE_FP_MASK = (1 << 64) - 1
+_SHINGLE_FP_BASE = 0x9E3779B97F4A7C15
+_SHINGLE_FP_POWERS = {}
+
+
+def build_shingle_fingerprints(tokens, n=5):
+    """为 n-gram 生成 64 位滚动指纹集合，替代完整 shingle 字符串集合。
+
+    只用于内部相似度比较：两段文本的指纹集合交集/并集与字符串集合口径一致，
+    但避免了为每个 5-gram 分配一个长字符串；碰撞概率按 64 位空间可忽略。
+    """
+    if not tokens:
+        return set()
+    if n <= 0:
+        n = 1
+    token_hashes = [hash(token) & _SHINGLE_FP_MASK for token in tokens]
+    if len(token_hashes) <= n:
+        value = 0
+        for token_hash in token_hashes:
+            value = (value * _SHINGLE_FP_BASE + token_hash) & _SHINGLE_FP_MASK
+        return {value}
+    power = _SHINGLE_FP_POWERS.get(n)
+    if power is None:
+        power = pow(_SHINGLE_FP_BASE, n, 1 << 64)
+        _SHINGLE_FP_POWERS[n] = power
+    value = 0
+    for token_hash in token_hashes[:n]:
+        value = (value * _SHINGLE_FP_BASE + token_hash) & _SHINGLE_FP_MASK
+    result = {value}
+    for index in range(n, len(token_hashes)):
+        value = (
+            value * _SHINGLE_FP_BASE
+            + token_hashes[index]
+            - token_hashes[index - n] * power
+        ) & _SHINGLE_FP_MASK
+        result.add(value)
+    return result
 
 
 def similarity_metrics(text_a, text_b, max_tokens=120000):
@@ -1911,11 +2078,15 @@ def _prep_for_similarity(text, max_tokens=120000):
     tokens = tokenize_for_similarity(text)[:max_tokens]
     if not tokens:
         return None
+    n = len(tokens)
+    set5 = build_shingle_fingerprints(tokens, 5)
+    # joined 仅在较短一方 shingle 数 >= 15 时才用于子串包含检查；不足 15 时永不读取
+    joined = " ".join(tokens) if len(set5) >= 15 else None
     return {
         "tokens": tokens,
-        "set5": build_shingles(tokens, 5),
-        "joined": " ".join(tokens),
-        "n": len(tokens),
+        "set5": set5,
+        "joined": joined,
+        "n": n,
     }
 
 
@@ -1925,8 +2096,16 @@ def _metrics_from_prep(pa, pb):
         set_a, set_b = pa["set5"], pb["set5"]
     else:
         n = min(5, pa["n"], pb["n"])
-        set_a = build_shingles(pa["tokens"], n)
-        set_b = build_shingles(pb["tokens"], n)
+        set_a = (
+            pa["short_sets"][n]
+            if "short_sets" in pa
+            else build_shingle_fingerprints(pa["tokens"], n)
+        )
+        set_b = (
+            pb["short_sets"][n]
+            if "short_sets" in pb
+            else build_shingle_fingerprints(pb["tokens"], n)
+        )
 
     # isdisjoint 在 C 层短路：没有任何公共 shingle 时 containment / jaccard 必为 0，
     # 省掉交集与并集集合分配；完整子串包含要求所有 shingle 都被共享，不可能 disjoint。
@@ -1975,8 +2154,8 @@ def find_similar_files(
             pass
 
     pairs = []
-    seen = set()
     hash_groups = defaultdict(list)
+    unhashed = []
 
     if progress is not None:
         progress.set_stage("相似度·哈希", len(candidates))
@@ -1991,18 +2170,18 @@ def find_similar_files(
                 digest = sha256_file(path)
             hash_groups[digest].append(path)
         except OSError:
-            pass
+            unhashed.append(path)
         if progress is not None:
             progress.tick()
 
-    # 1. 完全哈希相同文件
+    # 1. 完全哈希相同文件；同时为第 2 步收敛成“每组仅留 1 个代表”
+    rep_groups = []
     for group in hash_groups.values():
+        rep_groups.append(group)
         if len(group) < 2:
             continue
         for i in range(len(group)):
             for j in range(i + 1, len(group)):
-                key = tuple(sorted((group[i], group[j])))
-                seen.add(key)
                 pairs.append(
                     (
                         group[i],
@@ -2015,42 +2194,54 @@ def find_similar_files(
                         },
                     )
                 )
+    for path in unhashed:
+        rep_groups.append([path])
 
-    # 2. 普通相似度与包含度检测（预计算分词/shingle，成对比较仅做集合运算）
+    # 2. 普通相似度与包含度检测（仅对每组代表分词/建 shingle，命中后再展开回全组成员）
     if progress is not None:
-        progress.set_stage("相似度·分词", len(candidates))
+        progress.set_stage("相似度·分词", len(rep_groups))
 
-    prep = {}
-    for path in candidates:
-        p = _prep_for_similarity(contents[path])
+    prep = []
+    for group in rep_groups:
+        p = _prep_for_similarity(contents[group[0]])
         if p is not None:
-            prep[path] = p
+            prep.append((group, p))
         if progress is not None:
             progress.tick()
 
-    prepared = list(prep.keys())
-    total_pairs = len(prepared) * (len(prepared) - 1) // 2
+    # 若存在 n < 5 的极短文件，只预计算对应的 k-gram 指纹（至多 4 个 k），随后释放全部 tokens
+    small_ns = sorted({p["n"] for _group, p in prep if p["n"] < 5})
+    if small_ns:
+        for _group, p in prep:
+            p["short_sets"] = {
+                k: build_shingle_fingerprints(p["tokens"], k)
+                for k in small_ns
+                if p["n"] >= k
+            }
+            p["tokens"] = None
+    else:
+        for _group, p in prep:
+            p["tokens"] = None
+
+    total_pairs = len(prep) * (len(prep) - 1) // 2
     if progress is not None:
         progress.set_stage("相似度比对", total_pairs)
 
     compared = 0
-    for i in range(len(prepared)):
-        pa = prep[prepared[i]]
-        for j in range(i + 1, len(prepared)):
+    for i in range(len(prep)):
+        group_a, pa = prep[i]
+        for j in range(i + 1, len(prep)):
             compared += 1
             # 心跳开销敏感：热循环里每 64 对才回调一次，其余仅做整数自增
             if progress is not None and not compared % 64:
                 progress.set(compared)
 
-            path_a, path_b = prepared[i], prepared[j]
-            key = tuple(sorted((path_a, path_b)))
-            if key in seen:
-                continue
-
-            metrics = _metrics_from_prep(pa, prep[path_b])
+            group_b, pb = prep[j]
+            metrics = _metrics_from_prep(pa, pb)
             if metrics["score"] >= threshold:
-                seen.add(key)
-                pairs.append((path_a, path_b, metrics))
+                for path_a in group_a:
+                    for path_b in group_b:
+                        pairs.append((path_a, path_b, metrics))
 
     if progress is not None:
         progress.set(compared)
@@ -2168,7 +2359,14 @@ def read_files_from(spec, root_dir):
     return keys, entries
 
 
-def apply_scan_limits(included_files, root_dir, max_depth=0, max_files=0, max_total_size=0):
+def apply_scan_limits(
+    included_files,
+    root_dir,
+    max_depth=0,
+    max_files=0,
+    max_total_size=0,
+    stat_cache=None,
+):
     """
     对已选文件应用总量护栏（按稳定排序后的顺序贪心保留）：
       · max_depth：相对路径段数上限（根目录文件深度为 1；0 不限）
@@ -2190,7 +2388,7 @@ def apply_scan_limits(included_files, root_dir, max_depth=0, max_files=0, max_to
             skipped.append((file_path, "max-files"))
             continue
         try:
-            size = os.path.getsize(file_path)
+            size = _stat_info(file_path, stat_cache).st_size
         except OSError:
             size = 0
         if max_total_size and used_bytes + size > max_total_size:
@@ -2357,11 +2555,11 @@ def build_tree(
     marked_skipped=None,
 ):
     root_dir = os.path.abspath(root_dir)
-    included_set = {os.path.abspath(p) for p in included_files}
-    skipped_set = {os.path.abspath(p) for p in template_skipped_files}
+    included_set = {os.path.normcase(os.path.abspath(p)) for p in included_files}
+    skipped_set = {os.path.normcase(os.path.abspath(p)) for p in template_skipped_files}
     # marked_skipped: {绝对路径: 标签}，例如 UNCHANGED / PLACEHOLDER / SECRET-EXCLUDED
     marked_skipped = {
-        os.path.abspath(path): str(tag)
+        os.path.normcase(os.path.abspath(path)): str(tag)
         for path, tag in (marked_skipped or {}).items()
     }
 
@@ -2404,7 +2602,7 @@ def build_tree(
                 lines.append(f"{prefix}{branch}{os.path.basename(path)}/")
                 walk(path, next_prefix)
             else:
-                absolute = os.path.abspath(path)
+                absolute = os.path.normcase(os.path.abspath(path))
                 if absolute in included_set:
                     status = "*"
                 elif absolute in skipped_set:
@@ -2433,8 +2631,8 @@ def code_fence_for(text):
     return "`" * max(4, max_run + 1)
 
 
-def get_file_metadata(file_path):
-    stat = os.stat(file_path)
+def get_file_metadata(file_path, stat_cache=None):
+    stat = _stat_info(file_path, stat_cache)
     return (
         stat.st_size,
         datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
@@ -2606,24 +2804,38 @@ _AI_INSTRUCTIONS_BLOCK = [
 ]
 
 
-def _render_project_overview(doc, args):
-    """把 detect_project_stack 的结果渲染成一节可读概览；识别不到就整节省略。"""
+def _project_stack_summary(doc):
+    """把 detect_project_stack 的结果归一成可渲染摘要；识别不到返回 None。"""
     stack = doc.get("project_stack") or {}
     stacks = [s for s in (stack.get("stacks") or []) if s and s != "unknown"]
     if not stacks:
+        return None
+    return {
+        "stacks": stacks,
+        "frameworks": list(stack.get("frameworks") or []),
+        "build": stack.get("build") or "unknown",
+        "has_container": bool(stack.get("has_container")),
+        "has_ci": bool(stack.get("has_ci")),
+    }
+
+
+def _render_project_overview(doc, args):
+    """把 detect_project_stack 的结果渲染成一节可读概览；识别不到就整节省略。"""
+    summary = _project_stack_summary(doc)
+    if not summary:
         return []
     lines = ["## Project Overview", ""]
-    lines.append(f"- Tech stack: {', '.join(stacks)}")
-    frameworks = stack.get("frameworks") or []
+    lines.append(f"- Tech stack: {', '.join(summary['stacks'])}")
+    frameworks = summary["frameworks"]
     if frameworks:
         lines.append(f"- Frameworks / tooling: {', '.join(frameworks)}")
-    build = stack.get("build")
+    build = summary["build"]
     if build and build != "unknown":
         lines.append(f"- Build / package management: `{build}`")
     extras = []
-    if stack.get("has_container"):
+    if summary["has_container"]:
         extras.append("containerized (Docker/Compose file present)")
-    if stack.get("has_ci"):
+    if summary["has_ci"]:
         extras.append("CI configuration present")
     if extras:
         lines.append("- Other signals: " + "; ".join(extras))
@@ -2662,6 +2874,10 @@ def _render_markdown(doc, args):
     if stats.get("secret_excluded"):
         lines.append(
             "> `[SECRET-EXCLUDED]` = 含疑似敏感信息，按 `--secret-action exclude` 跳过正文。"
+        )
+    if stats.get("read_failed"):
+        lines.append(
+            "> `[UNREADABLE]` = 二进制、超过 `--max-read-size` 或读取失败，未写入正文。"
         )
     if stats.get("filtered_out_files"):
         lines.append(
@@ -2916,8 +3132,28 @@ def _render_xml(doc, args):
             f'root="{xml_escape_attr(doc["root_dir"])}" '
             f'output="{xml_escape_attr(doc["output_display"])}">'
         ),
-        "  <context>",
     ]
+    stack_summary = _project_stack_summary(doc)
+    if stack_summary:
+        lines.append("  <project_stack>")
+        for name in stack_summary["stacks"]:
+            lines.append(f"    <stack>{xml_escape_text(name)}</stack>")
+        for name in stack_summary["frameworks"]:
+            lines.append(f"    <framework>{xml_escape_text(name)}</framework>")
+        if stack_summary["build"] and stack_summary["build"] != "unknown":
+            lines.append(
+                f"    <build>{xml_escape_text(stack_summary['build'])}</build>"
+            )
+        lines.append(
+            "    <has_container>"
+            + str(stack_summary["has_container"]).lower()
+            + "</has_container>"
+        )
+        lines.append(
+            "    <has_ci>" + str(stack_summary["has_ci"]).lower() + "</has_ci>"
+        )
+        lines.append("  </project_stack>")
+    lines.append("  <context>")
     for label, value in _context_rows(doc, args):
         tag = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or "value"
         lines.append(
@@ -3114,6 +3350,9 @@ def _render_json(doc, args):
             for item in doc["files"]
         ],
     }
+    stack_summary = _project_stack_summary(doc)
+    if stack_summary:
+        payload["project_stack"] = stack_summary
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
@@ -3143,6 +3382,24 @@ def _tiktoken_encoding(encoding_name):
     return encoding
 
 
+_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
+
+
+def _count_cjk_and_ascii(text):
+    """按 256K 分块统计 CJK 与 ASCII 字符数，避免巨型 re.findall 列表占用数百 MB 内存。"""
+    cjk = 0
+    ascii_count = 0
+    chunk_size = 262144
+    for offset in range(0, len(text), chunk_size):
+        chunk = text[offset : offset + chunk_size]
+        chunk_ascii = len(chunk.encode("ascii", "ignore"))
+        ascii_count += chunk_ascii
+        # chunk_ascii == len(chunk) 说明整块全是 ASCII，不可能包含 CJK，直接跳过正则
+        if chunk_ascii < len(chunk):
+            cjk += sum(m.end() - m.start() for m in _CJK_RUN_RE.finditer(chunk))
+    return cjk, ascii_count
+
+
 def estimate_tokens(text, encoding_name="cl100k_base"):
     encoding = _tiktoken_encoding(encoding_name)
     if encoding is not None:
@@ -3150,8 +3407,7 @@ def estimate_tokens(text, encoding_name="cl100k_base"):
             return len(encoding.encode(text))
         except Exception:
             pass
-    cjk = len(re.findall(r"[\u4e00-\u9fff]", text))
-    ascii_count = len(re.findall(r"[\x00-\x7F]", text))
+    cjk, ascii_count = _count_cjk_and_ascii(text)
     other = max(0, len(text) - cjk - ascii_count)
     return int(cjk * 1.6 + ascii_count / 4.0 + other / 2.5)
 
@@ -3186,6 +3442,7 @@ def build_summary(
     git_extra=None,
     selection_meta=None,
     extra_secret_findings=None,
+    stat_cache=None,
 ):
     root_dir = os.path.abspath(root_dir)
     content_rules = getattr(args, "content_rules", None) or []
@@ -3282,7 +3539,7 @@ def build_summary(
             contents[file_path], mode, ext, line_numbers=line_numbers
         )
         try:
-            size, modified = get_file_metadata(file_path)
+            size, modified = get_file_metadata(file_path, stat_cache=stat_cache)
         except OSError:
             size, modified = 0, "unknown"
         files.append(
@@ -3421,18 +3678,36 @@ def build_summary(
 
     # 自洽迭代：Summary characters / Estimated tokens 本身会改变 header 长度，
     # 循环到文档中显示的数字与最终文本完全一致再返回（其余内容固定不变）。
+    # 启发式模式下两处数字均为纯 ASCII（数字/逗号），无需每轮重扫整份正文。
     text = render_document(doc, args)
-    for _ in range(16):
-        total_chars = len(text)
-        total_tokens = estimate_tokens(text, token_encoding)
-        if (
-            total_chars == stats["summary_chars"]
-            and total_tokens == stats["estimated_tokens"]
-        ):
-            break
-        stats["summary_chars"] = total_chars
-        stats["estimated_tokens"] = total_tokens
-        text = render_document(doc, args)
+    if _tiktoken_encoding(token_encoding) is None:
+        base_cjk, base_ascii = _count_cjk_and_ascii(text)
+        base_len = len(text)
+        base_other = max(0, base_len - base_cjk - base_ascii)
+        for _ in range(16):
+            total_chars = len(text)
+            ascii_count = base_ascii + (total_chars - base_len)
+            total_tokens = int(base_cjk * 1.6 + ascii_count / 4.0 + base_other / 2.5)
+            if (
+                total_chars == stats["summary_chars"]
+                and total_tokens == stats["estimated_tokens"]
+            ):
+                break
+            stats["summary_chars"] = total_chars
+            stats["estimated_tokens"] = total_tokens
+            text = render_document(doc, args)
+    else:
+        for _ in range(16):
+            total_chars = len(text)
+            total_tokens = estimate_tokens(text, token_encoding)
+            if (
+                total_chars == stats["summary_chars"]
+                and total_tokens == stats["estimated_tokens"]
+            ):
+                break
+            stats["summary_chars"] = total_chars
+            stats["estimated_tokens"] = total_tokens
+            text = render_document(doc, args)
 
     # 返回 (最终文本, Token 预估)，main() 直接复用，避免再对全量文本跑一遍
     return text, stats["estimated_tokens"]
@@ -3903,7 +4178,18 @@ def _default_config_sources(parser):
     }
 
 
-def parse_args(parser, argv):
+class _ArgParseError(Exception):
+    pass
+
+
+def _emit_notice(message, color="", notices=None):
+    if notices is not None:
+        notices.append(message)
+    else:
+        cprint(message, color)
+
+
+def parse_args(parser, argv, notices=None):
     argv = list(argv)
     preliminary, _ = parser.parse_known_args(argv)
     cli_dests = _cli_provided_dests(argv)
@@ -3947,13 +4233,22 @@ def parse_args(parser, argv):
 
     # 配置里的 no_color 必须在任何解析期输出之前生效：否则下面的未知键警告、
     # 以及后面的 "配置 directory 解析为" 仍会带一次灰色 ANSI 转义码。
-    if config.get("no_color") is True:
+    if notices is None and config.get("no_color") is True:
         disable_colors()
+    # 配置文件中把 output 设为 "-" 且命令行未覆盖时，在解析期日志之前就切到 stderr
+    if (
+        notices is None
+        and config.get("output") == "-"
+        and "output" not in cli_dests
+    ):
+        global _LOG_STREAM
+        _LOG_STREAM = sys.stderr
 
     if unknown:
-        cprint(
+        _emit_notice(
             "! 配置中的未知键已忽略：" + ", ".join(sorted(unknown)),
             Colors.YELLOW,
+            notices=notices,
         )
 
     if problems:
@@ -3972,7 +4267,11 @@ def parse_args(parser, argv):
         resolved = _resolve_config_relative(defaults["directory"], config_path)
         defaults["directory"] = resolved
         if not os.path.isabs(str(config.get("directory"))):
-            cprint(f"  配置 directory 解析为：{resolved}", Colors.GRAY)
+            _emit_notice(
+                f"  配置 directory 解析为：{resolved}",
+                Colors.GRAY,
+                notices=notices,
+            )
     for path_key in ("instruction_file", "files_from"):
         value = defaults.get(path_key)
         if isinstance(value, str) and value and value != "-":
@@ -4065,17 +4364,6 @@ def normalize_parsed_args(parser, args):
     return root_dir
 
 
-def _extract_parser_error_text(raw):
-    """从 argparse 的 usage + error 输出里取出真正给用户看的错误消息。"""
-    raw = (raw or "").strip()
-    marker = ": error: "
-    index = raw.rfind(marker)
-    if index != -1:
-        return raw[index + len(marker):].strip()
-    lines = [line.strip() for line in raw.splitlines() if line.strip()]
-    return lines[-1] if lines else ""
-
-
 def resolve_effective_args(argv, parser=None):
     """
     不退出进程地执行与 CLI 完全相同的配置加载 + 规范化校验：
@@ -4087,19 +4375,23 @@ def resolve_effective_args(argv, parser=None):
     """
     if parser is None:
         parser = build_parser()
-    out_buf = io.StringIO()
-    err_buf = io.StringIO()
+    notices = []
+    orig_error = parser.error
+
+    def _raise_error(message):
+        raise _ArgParseError(message)
+
+    parser.error = _raise_error
     try:
-        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
-            args = parse_args(parser, list(argv))
-            root_dir = normalize_parsed_args(parser, args)
+        args = parse_args(parser, list(argv), notices=notices)
+        root_dir = normalize_parsed_args(parser, args)
+    except _ArgParseError as exc:
+        raise ValueError(str(exc) or "参数或配置无效")
     except SystemExit:
-        message = _extract_parser_error_text(
-            err_buf.getvalue() or out_buf.getvalue()
-        )
-        raise ValueError(message or "参数或配置无效")
-    notices = out_buf.getvalue().strip()
-    return args, root_dir, notices
+        raise ValueError("参数或配置无效")
+    finally:
+        parser.error = orig_error
+    return args, root_dir, "\n".join(notices).strip()
 
 
 EFFECTIVE_CONFIG_ORDER = (
@@ -4369,20 +4661,33 @@ def split_markdown_summary(summary, output_path, split_size, root_dir, encoding_
     if marker not in summary:
         return [summary], estimate_tokens(summary, encoding_name)
     prefix, body = summary.split(marker, 1)
-    starts = [m.start() for m in re.finditer(r"(?m)^<!-- FILE: ", body)]
+    fence_len = 0
+    pos = 0
+    starts = []
+    for line in body.splitlines(keepends=True):
+        stripped = line.rstrip("\r\n")
+        if fence_len == 0:
+            if stripped.startswith("<!-- FILE: "):
+                starts.append(pos)
+            else:
+                m_open = re.match(r"^(`{3,})[^`]*$", stripped)
+                if m_open:
+                    fence_len = len(m_open.group(1))
+        else:
+            if re.match(rf"^`{{{fence_len},}}[ \t]*$", stripped):
+                fence_len = 0
+        pos += len(line)
     if not starts:
         return [summary], estimate_tokens(summary, encoding_name)
     if starts[0] != 0:
         # 模板列表等说明块留在第 1 部分的 prefix 里
         prefix = prefix + marker + body[: starts[0]]
-        body = body[starts[0]:]
     else:
         prefix = prefix + marker
     segments = [
-        seg for seg in re.split(r"(?m)^(?=<!-- FILE: )", body) if seg
+        body[starts[i] : starts[i + 1] if i + 1 < len(starts) else len(body)]
+        for i in range(len(starts))
     ]
-    if not segments:
-        return [summary], estimate_tokens(summary, encoding_name)
 
     generated_match = re.search(r"- Generated: `([^`]+)`", prefix)
     generated = generated_match.group(1) if generated_match else datetime.now().strftime(
@@ -4489,6 +4794,61 @@ def split_markdown_summary(summary, output_path, split_size, root_dir, encoding_
         parts[0] = new_first
     total_tokens = sum(estimate_tokens(part, encoding_name) for part in parts)
     return parts, total_tokens
+
+
+def _sync_summary_totals(summary, fmt, encoding_name="cl100k_base"):
+    """最终安全兜底脱敏改动正文后，同步刷新文档内的字符数与 Token 估算。"""
+    def _replace(text, chars, tokens):
+        if fmt == "xml":
+            text = re.sub(
+                r'(<stat name="summary_chars" value=")\d+("/>)',
+                lambda m: f"{m.group(1)}{chars}{m.group(2)}",
+                text,
+                count=1,
+            )
+            text = re.sub(
+                r'(<stat name="estimated_tokens" value=")\d+("/>)',
+                lambda m: f"{m.group(1)}{tokens}{m.group(2)}",
+                text,
+                count=1,
+            )
+            return text
+        if fmt == "json":
+            text = re.sub(
+                r'("summary_chars"\s*:\s*)\d+',
+                lambda m: f"{m.group(1)}{chars}",
+                text,
+                count=1,
+            )
+            text = re.sub(
+                r'("estimated_tokens"\s*:\s*)\d+',
+                lambda m: f"{m.group(1)}{tokens}",
+                text,
+                count=1,
+            )
+            return text
+        text = re.sub(
+            r"(\| Summary characters \| )[\d,]+( \|)",
+            lambda m: f"{m.group(1)}{chars:,}{m.group(2)}",
+            text,
+            count=1,
+        )
+        text = re.sub(
+            r"(\| Estimated tokens \| )[\d,]+( \|)",
+            lambda m: f"{m.group(1)}{tokens:,}{m.group(2)}",
+            text,
+            count=1,
+        )
+        return text
+
+    for _ in range(8):
+        chars = len(summary)
+        tokens = estimate_tokens(summary, encoding_name)
+        updated = _replace(summary, chars, tokens)
+        if updated == summary:
+            break
+        summary = updated
+    return summary, estimate_tokens(summary, encoding_name)
 
 
 def _project_snapshot(
@@ -4670,6 +5030,7 @@ class ScanPlan:
     placeholder_rules: dict = field(default_factory=dict)
     selection_skipped: list = field(default_factory=list)
     selection_meta: dict = field(default_factory=dict)
+    stat_cache: dict = field(default_factory=dict, repr=False)
     output_conflict: bool = False
     config_path: str = None
     config_auto: bool = False
@@ -4843,11 +5204,14 @@ def select_project_files(
     # 排在后面的文件。原先传进去的是目录遍历顺序，等于让文件系统顺序决定 AI 看到什么；
     # 这里先按四档（入口 / 配置清单 / 核心源码 / 测试文档）重排，再交给护栏截断。
     # 用 getattr 兜底：GUI 自己拼的 args 命名空间可能没有这个属性，不能因此崩。
+    stat_cache = {}
     if not getattr(args, "no_importance_order", False):
         rel_of = {}
         for fp in readable_before_limits:
             rel_of[fp] = normalize_rel(os.path.relpath(fp, root_dir))
-        ordered_rel = sort_by_importance(list(rel_of.values()), root_dir)
+        ordered_rel = sort_by_importance(
+            list(rel_of.values()), root_dir, stat_cache=stat_cache
+        )
         pos_of_rel = {rel: i for i, rel in enumerate(ordered_rel)}
         readable_before_limits = sorted(
             readable_before_limits, key=lambda fp: pos_of_rel.get(rel_of[fp], 1 << 30)
@@ -4862,6 +5226,7 @@ def select_project_files(
         max_depth=args.max_depth,
         max_files=args.max_files,
         max_total_size=args.max_total_size,
+        stat_cache=stat_cache,
     )
     for file_path, reason in limit_skipped:
         selection_skipped.append((file_path, f"SKIPPED: {reason}"))
@@ -4876,6 +5241,7 @@ def select_project_files(
         "selection_skipped": selection_skipped,
         "selection_meta": selection_meta,
         "template_skipped_files": deferred_template_skipped,
+        "stat_cache": stat_cache,
     }
 
 
@@ -4968,6 +5334,7 @@ def build_scan_plan(args, changed_paths=None, context=None):
         placeholder_rules=selection["placeholder_rules"],
         selection_skipped=selection["selection_skipped"],
         selection_meta=selection["selection_meta"],
+        stat_cache=selection.get("stat_cache") or {},
         selected_files=selection["selected_files"],
         output_conflict=ctx["output_conflict"],
         config_path=getattr(args, "project_config_path", None),
@@ -5461,8 +5828,16 @@ def run_once(args):
 
     secret_excluded_abs = {os.path.abspath(p) for p in secret_excluded_files}
     hidden_abs = set(placeholder_rules) | secret_excluded_abs
+    unreadable_abs = {
+        os.path.abspath(p)
+        for p in selected_files
+        if p not in contents and os.path.abspath(p) not in hidden_abs
+    }
     tree_included_files = [
-        p for p in selected_files if os.path.abspath(p) not in hidden_abs
+        p
+        for p in selected_files
+        if os.path.abspath(p) not in hidden_abs
+        and os.path.abspath(p) not in unreadable_abs
     ]
     marked_skipped = {}
     for path, tag in selection_skipped:
@@ -5471,6 +5846,8 @@ def run_once(args):
         marked_skipped[path] = "PLACEHOLDER"
     for path in secret_excluded_abs:
         marked_skipped[path] = "SECRET-EXCLUDED"
+    for path in unreadable_abs:
+        marked_skipped[path] = "UNREADABLE"
 
     tree = build_tree(
         root_dir,
@@ -5502,6 +5879,7 @@ def run_once(args):
         git_extra=git_extra,
         selection_meta=selection_meta,
         extra_secret_findings=extra_secret_findings,
+        stat_cache=getattr(plan, "stat_cache", None),
     )
 
     if not args.no_secret_check:
@@ -5514,8 +5892,11 @@ def run_once(args):
                     Colors.RED,
                 )
             else:
-                summary = final_redacted
-                estimated_tokens = estimate_tokens(summary, args.token_encoding)
+                summary, estimated_tokens = _sync_summary_totals(
+                    final_redacted,
+                    getattr(args, "format", "markdown"),
+                    args.token_encoding,
+                )
                 cprint(
                     f"      最终输出安全兜底：额外脱敏 {len(final_findings):,} 处",
                     Colors.YELLOW,
@@ -5590,6 +5971,14 @@ def run_once(args):
                         f"（{human_size(os.path.getsize(output_path))}）",
                         Colors.GREEN,
                     )
+                    stale_parts = _stale_part_paths(output_path, 1)
+                    if stale_parts:
+                        cprint(
+                            "! 发现上次生成、本次不再使用的旧拆分子文件"
+                            "（未自动删除，请按需清理）："
+                            + ", ".join(stale_parts),
+                            Colors.YELLOW,
+                        )
             else:
                 backup = _write_text_atomic(output_path, summary)
                 if backup:

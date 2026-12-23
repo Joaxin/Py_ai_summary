@@ -14,7 +14,7 @@ AI Project Summary - 图形界面启动器（.pyw）
   · 扫描设置 / 选项分区可折叠与展开。
   · 文件结构预览：复用核心扫描逻辑，支持节点展开/折叠、按层级展开、
     全部展开/折叠，以及“仅看纳入”。
-  · 仅复制到剪贴板（不写文件）模式与深色运行日志标签页。
+  · 仅复制到剪贴板（不写文件）模式与浅色运行日志标签页。
 
 说明：
   · Windows 上直接双击本文件即可；Linux/macOS 需要系统安装 tkinter
@@ -44,6 +44,7 @@ APP_DIR = Path(__file__).resolve().parent
 CORE_PATH = APP_DIR / "summarize_text_forAI.py"
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MAX_RECENT_DIRECTORIES = 12
+MAX_LOG_LINES = 4000
 _HISTORY_BASE = os.environ.get("APPDATA") or os.path.join(
     os.path.expanduser("~"), ".config"
 )
@@ -85,6 +86,91 @@ AGENT_EXCLUDE_PRESET = (
     "/.factory/",
     "/.openhands/",
 )
+
+# 智能配置仅在项目内“实际存在”时才建议追加这些高噪音项，不往排除框塞无关规则
+SMART_NOISE_DIRS = (
+    ".venv",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    "htmlcov",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".parcel-cache",
+    "coverage",
+    "target",
+    "vendor",
+    ".gradle",
+    "out",
+    ".cache",
+)
+SMART_NOISE_FILES = (
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lockb",
+    "poetry.lock",
+    "uv.lock",
+    "Cargo.lock",
+    "composer.lock",
+    "Gemfile.lock",
+    "Pipfile.lock",
+    "go.sum",
+)
+SMART_AGENT_DIR_NAMES = {
+    token.strip("/") for token in AGENT_EXCLUDE_PRESET
+}
+SMART_AGENT_TOP_NAMES = {
+    name for name in SMART_AGENT_DIR_NAMES if "/" not in name
+}
+SMART_SCAN_PRUNE = {
+    ".git", ".hg", ".svn", "node_modules", "__pycache__", "venv", ".venv",
+    "dist", "build", "target", ".next", ".nuxt",
+} | set(SMART_NOISE_DIRS) | SMART_AGENT_TOP_NAMES
+
+# 智能配置/撤销会修改的界面变量；恢复默认与撤销都基于这份列表
+SMART_SETTING_ATTRS = (
+    "var_extensions", "var_exclude", "var_templates", "var_simplify",
+    "var_threshold", "var_max_read", "var_max_sim", "var_format",
+    "var_token_budget", "var_token_encoding", "var_split_size",
+    "var_content_rules", "var_max_files", "var_max_total_size", "var_max_depth",
+    "var_secret_action", "var_changed_base", "var_include_log",
+    "var_metadata", "var_no_gitignore", "var_no_ai_summaryignore",
+    "var_no_clipboard", "var_clipboard_only", "var_verbose",
+    "var_secret_scan", "var_line_numbers", "var_changed_only", "var_include_diff",
+)
+
+SMART_FIELD_LABELS = {
+    "var_extensions": "扩展名",
+    "var_exclude": "排除项",
+    "var_templates": "模板目录",
+    "var_simplify": "精简模式",
+    "var_threshold": "相似度阈值",
+    "var_max_read": "单文件读取上限",
+    "var_max_sim": "相似度文件上限",
+    "var_format": "输出格式",
+    "var_token_budget": "Token 预算",
+    "var_token_encoding": "Token 编码",
+    "var_split_size": "分卷大小",
+    "var_content_rules": "内容规则",
+    "var_max_files": "最多文件数",
+    "var_max_total_size": "正文总大小上限",
+    "var_max_depth": "目录层级上限",
+    "var_secret_action": "敏感信息动作",
+    "var_changed_base": "Git 基准 ref",
+    "var_include_log": "git log 条数",
+    "var_metadata": "写入元数据",
+    "var_no_gitignore": "忽略 .gitignore",
+    "var_no_ai_summaryignore": "忽略 .ai-summaryignore",
+    "var_no_clipboard": "不写剪贴板",
+    "var_clipboard_only": "仅复制到剪贴板",
+    "var_verbose": "详细日志",
+    "var_secret_scan": "敏感信息扫描",
+    "var_line_numbers": "正文加行号",
+    "var_changed_only": "仅变更文件",
+    "var_include_diff": "包含 git diff",
+}
 
 
 def load_recent_directories():
@@ -139,18 +225,17 @@ THEMES = {
         "CARD": "#ffffff",
         "BORDER": "#dbe2ea",
         "TEXT": "#1e293b",
-        "MUTED": "#64748b",
+        "MUTED": "#475569",            # 原 #64748b 在 #eef2f7 上对比度偏低，压深达 AA
         "ACCENT": "#2563eb",
         "ACCENT_HOVER": "#1d4ed8",
         "ACCENT_PRESSED": "#1e40af",
         "ACCENT_SOFT": "#eaf1ff",
         "SUCCESS": "#15803d",
-        "WARN": "#b45309",
+        "WARN": "#a14b07",
         "DANGER": "#dc2626",
-        "LOG_BG": "#0f172a",
-        "LOG_FG": "#dbe4f0",
+        "LOG_BG": "#f4f6f9",
+        "LOG_FG": "#334155",
         "ROW_ALT": "#f5f8fc",
-        "ROW_HOVER": "#e8f0fb",
         "FIELD_BG": "#f8fafc",
         # 浅色下这些值就是改造前散落在样式块里的字面量，取回来是为了让浅色主题
         # 与改造前逐像素一致——重构不该顺带改变已有观感。
@@ -165,8 +250,8 @@ THEMES = {
         "BTN_SOFT_TEXT": "#334155",
         "PROGRESS_TROUGH": "#e2e8f0",
         # 逐位取改造前写在样式调用里的原始字面量，保证浅色观感不变
-        "PRIMARY_DISABLED_BG": "#bfdbfe",
-        "PRIMARY_DISABLED_FG": "#eff6ff",
+        "PRIMARY_DISABLED_BG": "#cbd5e1",
+        "PRIMARY_DISABLED_FG": "#475569",
         "SOFT_DISABLED_BG": "#e2e8f0",
         "SOFT_DISABLED_FG": "#94a3b8",
         "TOOL_HOVER": "#f1f5f9",
@@ -178,18 +263,18 @@ THEMES = {
         "SCROLL_TROUGH": "#f1f5f9",
         "SCROLL_THUMB": "#cbd5e1",
         "SCROLL_ARROW": "#64748b",
-        "SEPARATOR": "#edf2f7",
+        "SEPARATOR": "#e2e8f0",
         # 取改造前的原始字面量，浅色标签页观感保持不变
         "TAB_BG": "#e2e8f0",
         "TAB_ACTIVE_BG": "#ffffff",
         "TAB_HOVER": "#eef2f7",
-        "LOG_SCROLL_THUMB": "#334155",
-        "LOG_SCROLL_ARROW": "#94a3b8",
-        "LOG_SELECT_BG": "#334155",
-        "LOG_SELECT_FG": "#f8fafc",
-        "LOG_ERROR": "#f87171",
-        "LOG_WARN": "#fbbf24",
-        "LOG_OK": "#34d399",
+        "LOG_SCROLL_THUMB": "#cbd5e1",
+        "LOG_SCROLL_ARROW": "#64748b",
+        "LOG_SELECT_BG": "#dbeafe",
+        "LOG_SELECT_FG": "#1e293b",
+        "LOG_ERROR": "#b91c1c",
+        "LOG_WARN": "#a14b07",
+        "LOG_OK": "#15803d",
     },
 }
 DEFAULT_THEME = "light"
@@ -210,12 +295,17 @@ def apply_theme():
 apply_theme()
 
 
+_FONT_FAMILIES_CACHE = None
+
+
 def pick_font(candidates):
-    """按顺序挑选系统已安装的字体，找不到则回落到 Tk 默认字体族。"""
+    """按顺序挑选系统已安装的字体（缓存枚举结果），找不到则回落到 Tk 默认字体族。"""
+    global _FONT_FAMILIES_CACHE
     try:
-        available = set(tkfont.families())
+        if _FONT_FAMILIES_CACHE is None:
+            _FONT_FAMILIES_CACHE = set(tkfont.families())
         for name in candidates:
-            if name in available:
+            if name in _FONT_FAMILIES_CACHE:
                 return name
         return tkfont.nametofont("TkDefaultFont").actual("family")
     except Exception:
@@ -239,6 +329,12 @@ class _ToolTip:
         widget.bind("<Enter>", self._schedule, add="+")
         widget.bind("<Leave>", self._hide, add="+")
         widget.bind("<Button-1>", self._hide, add="+")
+        widget.bind("<Unmap>", self._on_leave_or_gone, add="+")
+        widget.bind("<Destroy>", self._on_leave_or_gone, add="+")
+
+    def _on_leave_or_gone(self, _event=None):
+        self._cancel()
+        self._hide()
 
     def _schedule(self, _event=None):
         self._cancel()
@@ -259,15 +355,17 @@ class _ToolTip:
         self._job = None
         self._hide()
         try:
-            x = self.widget.winfo_rootx() + 14
-            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
             tip = tk.Toplevel(self.widget)
             tip.wm_overrideredirect(True)
-            tip.wm_geometry("+{}+{}".format(x, y))
+            try:
+                tip.wm_attributes("-topmost", True)
+            except tk.TclError:
+                pass
             tk.Label(
                 tip,
                 text=self.text,
                 justify="left",
+                wraplength=360,
                 bg=BG,
                 fg=TEXT,
                 font=(self.font_ui, 8),
@@ -277,6 +375,18 @@ class _ToolTip:
                 highlightbackground=BORDER,
                 bd=0,
             ).pack()
+            tip.update_idletasks()
+            tw = tip.winfo_reqwidth()
+            th = tip.winfo_reqheight()
+            sw = self.widget.winfo_screenwidth()
+            sh = self.widget.winfo_screenheight()
+            x = self.widget.winfo_rootx() + 14
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+            if x + tw + 8 > sw:
+                x = max(8, sw - tw - 8)
+            if y + th + 8 > sh:
+                y = max(8, self.widget.winfo_rooty() - th - 4)
+            tip.wm_geometry("+{}+{}".format(x, y))
             tip.wm_deiconify()
             _ToolTip._current = tip
         except Exception:
@@ -298,7 +408,9 @@ class _ToolTip:
 class CollapsibleSection(tk.Frame):
     """带 ▸/▾ 箭头的可折叠卡片分区；点击标题栏展开或收起 body。"""
 
-    def __init__(self, parent, title, subtitle="", expanded=False, font_ui="Segoe UI"):
+    def __init__(
+        self, parent, title, subtitle="", expanded=False, font_ui="Segoe UI", on_toggle=None
+    ):
         super().__init__(
             parent,
             bg=CARD,
@@ -308,8 +420,11 @@ class CollapsibleSection(tk.Frame):
             bd=0,
         )
         self._expanded = False
-        self.header = tk.Frame(self, bg=CARD, cursor="hand2")
+        self._on_toggle = on_toggle
+        self.header = tk.Frame(self, bg=CARD, cursor="hand2", takefocus=1)
         self.header.pack(fill="x")
+        self.header.bind("<Return>", self._on_click)
+        self.header.bind("<space>", self._on_click)
         self.arrow = tk.Label(
             self.header, text="▸", bg=CARD, fg=ACCENT, font=(font_ui, 10, "bold"), width=2
         )
@@ -330,16 +445,28 @@ class CollapsibleSection(tk.Frame):
         if expanded:
             self.expand()
 
+    def set_subtitle(self, text):
+        try:
+            self.subtitle_label.configure(text=text)
+        except tk.TclError:
+            pass
+
     def _paint_header(self, color):
         for widget in (self.header, self.arrow, self.title_label, self.subtitle_label):
             widget.configure(bg=color)
 
     def _on_enter(self, _event=None):
-        # 悬停色不要写死近白色字面量，否则某些状态下标题条会被刷成近白、字看不清。
-        # 用语义色 BTN_SOFT_HOVER，配色调整时自动跟随。
-        self._paint_header(BTN_SOFT_HOVER)
+        # 悬停反馈用 HEADING_BG，比近白的 BTN_SOFT_HOVER 更明显。
+        self._paint_header(HEADING_BG)
 
-    def _on_leave(self, _event=None):
+    def _on_leave(self, event=None):
+        if event is not None:
+            try:
+                under = self.winfo_containing(event.x_root, event.y_root)
+                if under in (self.header, self.arrow, self.title_label, self.subtitle_label):
+                    return
+            except tk.TclError:
+                pass
         self._paint_header(CARD)
 
     def _on_click(self, _event=None):
@@ -357,6 +484,8 @@ class CollapsibleSection(tk.Frame):
         self.body.pack(fill="x", padx=14, pady=(0, 12))
         self.arrow.configure(text="▾")
         self._expanded = True
+        if self._on_toggle is not None:
+            self._on_toggle(self, True)
 
     def collapse(self):
         if not self._expanded:
@@ -364,6 +493,20 @@ class CollapsibleSection(tk.Frame):
         self.body.pack_forget()
         self.arrow.configure(text="▸")
         self._expanded = False
+        if self._on_toggle is not None:
+            self._on_toggle(self, False)
+
+
+def bind_wrap(label, host, pad=24):
+    """让长文案随容器宽度自动换行，防止撑宽或截断。"""
+    def _update(event):
+        width = max(160, int(event.width) - pad)
+        try:
+            label.configure(wraplength=width)
+        except tk.TclError:
+            pass
+
+    host.bind("<Configure>", _update, add="+")
 
 
 def load_core():
@@ -414,14 +557,30 @@ class QueueWriter:
     def __init__(self, target_queue, kind="out"):
         self.queue = target_queue
         self.kind = kind
+        self._buf = []
 
     def write(self, text):
-        if text:
-            self.queue.put((self.kind, text))
+        if not text:
+            return 0
+        if "\n" not in text:
+            self._buf.append(text)
+            return len(text)
+        self._buf.append(text)
+        joined = "".join(self._buf)
+        self._buf.clear()
+        if joined.endswith("\n"):
+            self.queue.put((self.kind, joined))
+        else:
+            head, tail = joined.rsplit("\n", 1)
+            self.queue.put((self.kind, head + "\n"))
+            if tail:
+                self._buf.append(tail)
         return len(text)
 
     def flush(self):
-        pass
+        if self._buf:
+            self.queue.put((self.kind, "".join(self._buf)))
+            self._buf.clear()
 
     def isatty(self):
         return False
@@ -448,15 +607,23 @@ class ScanCancelled(Exception):
     pass
 
 
-def _entry_is_real_dir(entry):
-    """只接受真正的目录：跳过符号链接 / Windows junction，避免扫描成环。"""
+def _entry_is_nonlink(entry):
+    """跳过符号链接 / Windows junction，避免扫描成环。"""
     try:
         if entry.is_symlink():
             return False
         is_junction = getattr(entry, "is_junction", None)
         if is_junction is not None and is_junction():
             return False
-        return entry.is_dir(follow_symlinks=False)
+        return True
+    except OSError:
+        return False
+
+
+def _entry_is_real_dir(entry):
+    """只接受真正的目录：跳过符号链接 / Windows junction，避免扫描成环。"""
+    try:
+        return _entry_is_nonlink(entry) and entry.is_dir(follow_symlinks=False)
     except OSError:
         return False
 
@@ -470,7 +637,7 @@ def scan_project_directories(
     progress_cb=None,
 ):
     """
-    列出 root_dir 下的子目录并统计每个目录的文件数 / 子目录数。
+    单遍 BFS 列出 root_dir 下的子目录并同时统计文件数 / 子目录数。
 
     返回 (dirs, counts, truncated)：
       · dirs      可供点选的目录相对路径（正斜杠，不含根目录，父先于子）
@@ -478,11 +645,6 @@ def scan_project_directories(
                   被排除目录 / VCS 目录只统计其浅层直接文件，不深入其内部
                   （其子目录数记 0），避免对 node_modules 等大目录做全树遍历
       · truncated 目录数超过 limit
-
-    列表规则：
-      · 已被当前目录规则排除的目录只列出自身、不再展开其子目录；
-      · 版本库元数据目录（.git 等）只列自身不展开；
-      · 符号链接 / junction 一律跳过，避免成环。
     """
     if cancel_check is None:
         cancel_check = lambda: False
@@ -494,14 +656,27 @@ def scan_project_directories(
     exclude_dirs, _, _ = core.parse_exclude(exclude_text)
     root_dir = os.path.abspath(root_dir)
     dirs = []
+    direct_files = {}
     pending = deque()
 
+    root_files = 0
+    top = []
     with os.scandir(root_dir) as it:
-        top = sorted((e.name for e in it if _entry_is_real_dir(e)), key=str.casefold)
-    for name in top:
+        for entry in it:
+            try:
+                if not _entry_is_nonlink(entry):
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    top.append(entry.name)
+                elif entry.is_file(follow_symlinks=False):
+                    root_files += 1
+            except OSError:
+                continue
+    direct_files[""] = root_files
+    for name in sorted(top, key=str.casefold):
         pending.append((name, os.path.join(root_dir, name)))
 
-    # 第一遍（广度优先）：收集可点选目录；排除目录 / VCS 目录不展开
+    # 单遍 BFS：同时收集目录、统计直接文件、并按排除规则/VCS 剪枝
     while pending:
         check_cancel()
         if len(dirs) >= limit:
@@ -511,61 +686,36 @@ def scan_project_directories(
         dirs.append(rel)
         if progress_cb is not None and len(dirs) % 100 == 0:
             progress_cb(len(dirs))
-        if name in _SCAN_PRUNE_INNER:
-            continue
-        if exclude_dirs and core.is_excluded(
-            abs_path, True, root_dir, exclude_dirs, set(), set()
-        ):
-            continue
-        try:
-            with os.scandir(abs_path) as it:
-                children = sorted(
-                    (e.name for e in it if _entry_is_real_dir(e)), key=str.casefold
-                )
-        except OSError:
-            continue
-        for child in children:
-            pending.append((child, os.path.join(abs_path, child)))
-
-    # 第二遍（深度优先 + 逆序汇总）：递归统计每个目录的文件数 / 子目录数。
-    # 只遍历第一遍列出的目录（排除目录 / VCS 目录只统计其浅层直接文件，不再深入内部），
-    # 避免对 node_modules 等被排除的大目录做无谓的全树遍历。
-    listed = set(dirs)
-    order = []
-    direct_files = {}
-    stack = [(root_dir, "")]
-    while stack:
-        check_cancel()
-        abs_path, rel = stack.pop()
-        order.append(rel)
+        prune_inner = name in _SCAN_PRUNE_INNER or (
+            bool(exclude_dirs)
+            and core.is_excluded(
+                abs_path, True, root_dir, exclude_dirs, set(), set()
+            )
+        )
         files = 0
+        child_names = []
         try:
             with os.scandir(abs_path) as it:
                 for entry in it:
                     try:
-                        if entry.is_symlink():
+                        if not _entry_is_nonlink(entry):
                             continue
-                        is_junction = getattr(entry, "is_junction", None)
-                        if is_junction is not None and is_junction():
-                            continue
-                        if entry.is_dir(follow_symlinks=False):
-                            child_rel = f"{rel}/{entry.name}" if rel else entry.name
-                            if child_rel in listed:
-                                stack.append((os.path.join(abs_path, entry.name), child_rel))
-                        elif entry.is_file(follow_symlinks=False):
+                        if entry.is_file(follow_symlinks=False):
                             files += 1
+                        elif not prune_inner and entry.is_dir(follow_symlinks=False):
+                            child_names.append(entry.name)
                     except OSError:
                         continue
         except OSError:
             pass
         direct_files[rel] = files
-        if progress_cb is not None and len(order) % 100 == 0:
-            progress_cb(len(dirs) + len(order))
+        if child_names:
+            for child in sorted(child_names, key=str.casefold):
+                pending.append((child, os.path.join(abs_path, child)))
 
-    counts = {rel: [direct_files.get(rel, 0), 0] for rel in order}
-    for rel in reversed(order):
-        if not rel:
-            continue
+    # dirs 为严格父先于子顺序，逆序即可完成自底向上累加
+    counts = {rel: [direct_files.get(rel, 0), 0] for rel in [""] + dirs}
+    for rel in reversed(dirs):
         parent = rel.rsplit("/", 1)[0] if "/" in rel else ""
         if parent in counts:
             counts[parent][0] += counts[rel][0]
@@ -678,6 +828,226 @@ def preview_skip_reason_label(tag):
     return PREVIEW_SKIP_REASON_LABELS.get(tag, tag or "已跳过")
 
 
+def _norm_exclude_key(token):
+    value = str(token or "").replace("\\", "/").strip()
+    while value.startswith("./"):
+        value = value[2:]
+    root_anchor = value.startswith("/")
+    is_dir = value.endswith("/")
+    value = value.strip("/")
+    if not value:
+        return ""
+    return ("/" if root_anchor else "") + value.casefold() + ("/" if is_dir else "")
+
+
+def _append_unique_exclude_tokens(existing_text, additions):
+    existing = split_exclude_tokens(existing_text)
+    seen = {_norm_exclude_key(tok) for tok in existing}
+    added = []
+    for tok in additions:
+        key = _norm_exclude_key(tok)
+        if key and key not in seen and not (key.startswith("/") and key[1:] in seen):
+            seen.add(key)
+            existing.append(tok)
+            added.append(tok)
+    return ", ".join(existing), added
+
+
+def root_anchored_file_rules(core, exclude_text):
+    _, exclude_files, _ = core.parse_exclude(exclude_text)
+    return {rule[1:].casefold() for rule in exclude_files if rule.startswith("/")}
+
+
+def unanchored_file_rules(core, exclude_text):
+    _, exclude_files, _ = core.parse_exclude(exclude_text)
+    return {
+        rule.replace("\\", "/").strip("/").casefold()
+        for rule in exclude_files
+        if not rule.startswith("/")
+    }
+
+
+def format_file_exclude_token(core, rel, root_anchored_files=None, unanchored_files=None):
+    """顶层文件默认写 `/name`，避免无斜杠规则误排全项目所有子目录里的同名文件。"""
+    rel = str(rel or "").replace("\\", "/").strip("/")
+    if not rel:
+        return ""
+    is_root_level = "/" not in rel
+    was_root_anchored = bool(root_anchored_files) and rel.casefold() in root_anchored_files
+    was_unanchored = bool(unanchored_files) and rel.casefold() in unanchored_files
+    if was_root_anchored:
+        return "/" + rel
+    if is_root_level and not was_unanchored:
+        return "/" + rel
+    return rel
+
+
+def analyze_project_for_smart_config(
+    core,
+    root_dir,
+    exclude_text,
+    extensions_text,
+    max_sample=3000,
+    use_gitignore=True,
+    use_ai_summaryignore=True,
+):
+    """纯本地轻量体检：检测高噪音目录/锁文件、技术栈、体量与 Git 改动（不写盘、不联网）。"""
+    root_dir = os.path.abspath(root_dir)
+    exclude_dirs, exclude_files, exclude_patterns = core.parse_exclude(exclude_text)
+    ext_set = set(core.normalize_extensions(extensions_text))
+    ordered_ignore_rules = []
+    if use_gitignore:
+        gi_path = os.path.join(root_dir, ".gitignore")
+        if os.path.isfile(gi_path):
+            ordered_ignore_rules.extend(core.parse_ignore_rules(gi_path))
+    if use_ai_summaryignore:
+        ai_path = os.path.join(root_dir, ".ai-summaryignore")
+        if os.path.isfile(ai_path):
+            ordered_ignore_rules.extend(core.parse_ignore_rules(ai_path))
+
+    top_dirs = []
+    with os.scandir(root_dir) as it:
+        for entry in it:
+            try:
+                if entry.is_symlink():
+                    continue
+                is_junction = getattr(entry, "is_junction", None)
+                if is_junction is not None and is_junction():
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    top_dirs.append(entry.name)
+            except OSError:
+                continue
+
+    noise_dirs = []
+    noise_dir_keys = {d.casefold() for d in SMART_NOISE_DIRS}
+    for name in sorted(top_dirs, key=str.casefold):
+        if name.casefold() not in noise_dir_keys:
+            continue
+        abs_p = os.path.join(root_dir, name)
+        if not core.is_excluded(abs_p, True, root_dir, exclude_dirs, exclude_files, exclude_patterns):
+            noise_dirs.append(f"/{name}/")
+
+    agent_hits = [name for name in top_dirs if name in SMART_AGENT_DIR_NAMES]
+    # 有些 Agent 配置目录在 .config/ 下（如 .config/opencode）
+    config_dir = os.path.join(root_dir, ".config")
+    is_junction_fn = getattr(os.path, "isjunction", None)
+    if (
+        os.path.isdir(config_dir)
+        and not os.path.islink(config_dir)
+        and not (is_junction_fn is not None and is_junction_fn(config_dir))
+    ):
+        try:
+            with os.scandir(config_dir) as config_it:
+                for entry in config_it:
+                    try:
+                        if _entry_is_real_dir(entry):
+                            rel_agent = f".config/{entry.name}"
+                            if rel_agent in SMART_AGENT_DIR_NAMES:
+                                agent_hits.append(rel_agent)
+                    except OSError:
+                        continue
+        except OSError:
+            pass
+    suggest_agent_preset = len(agent_hits) > 0
+
+    # 快速采样遍历：估算候选文本体积、发现锁文件与最大的 5 个文件/目录
+    noise_file_set = {name.casefold(): name for name in SMART_NOISE_FILES}
+    found_lockfiles = set()
+    sample_rels = []
+    largest = []
+    dir_totals = {}
+    total_bytes = 0
+    seen_files = 0
+    truncated = False
+
+    for dirpath, dirnames, filenames in os.walk(root_dir, topdown=True, followlinks=False):
+        pruned = []
+        for dn in dirnames:
+            if dn in SMART_SCAN_PRUNE:
+                continue
+            df = os.path.join(dirpath, dn)
+            if os.path.islink(df) or (is_junction_fn is not None and is_junction_fn(df)):
+                continue
+            rel_d = os.path.relpath(df, root_dir).replace(os.sep, "/")
+            if rel_d in SMART_AGENT_DIR_NAMES:
+                continue
+            if core.is_excluded(df, True, root_dir, exclude_dirs, exclude_files, exclude_patterns):
+                continue
+            if core.is_excluded_ordered(rel_d, True, ordered_ignore_rules):
+                continue
+            pruned.append(dn)
+        dirnames[:] = sorted(pruned, key=str.casefold)
+
+        for fn in filenames:
+            seen_files += 1
+            if seen_files > max_sample:
+                truncated = True
+                break
+            fp = os.path.join(dirpath, fn)
+            rel = os.path.relpath(fp, root_dir).replace(os.sep, "/")
+            sample_rels.append(rel)
+            if core.is_excluded(fp, False, root_dir, exclude_dirs, exclude_files, exclude_patterns):
+                continue
+            if core.is_excluded_ordered(rel, False, ordered_ignore_rules):
+                continue
+            if fn.casefold() in noise_file_set:
+                found_lockfiles.add(noise_file_set[fn.casefold()])
+                continue
+            if os.path.splitext(fn)[1].lower() not in ext_set:
+                continue
+            try:
+                sz = os.path.getsize(fp)
+            except OSError:
+                continue
+            total_bytes += sz
+            largest.append((sz, rel))
+            head = rel.split("/", 1)
+            if len(head) == 2:
+                dir_totals[head[0]] = dir_totals.get(head[0], 0) + sz
+        if truncated:
+            break
+
+    largest.sort(key=lambda item: (-item[0], item[1]))
+    top_dirs_by_size = sorted(
+        dir_totals.items(), key=lambda item: (-item[1], item[0])
+    )[:5]
+    try:
+        stack = core.detect_project_stack(root_dir, sample_rels)
+    except Exception:
+        stack = {"stacks": ["unknown"], "frameworks": [], "build": "unknown"}
+
+    has_git = os.path.exists(os.path.join(root_dir, ".git"))
+    git_changed = 0
+    git_has_commits = False
+    if has_git:
+        try:
+            core._run_git(root_dir, ["rev-parse", "--verify", "HEAD"])
+            git_has_commits = True
+            git_changed = len(core.git_changed_files(root_dir, "HEAD"))
+        except Exception:
+            git_changed = 0
+
+    est_tokens = int(total_bytes / 3.5)
+    return {
+        "root_dir": root_dir,
+        "stack": stack,
+        "noise_dirs": noise_dirs,
+        "lockfiles": sorted(found_lockfiles, key=str.casefold),
+        "agent_hits": sorted(agent_hits, key=str.casefold),
+        "suggest_agent_preset": suggest_agent_preset,
+        "has_project_config": os.path.isfile(os.path.join(root_dir, ".ai-summary.json")),
+        "has_git": has_git,
+        "git_has_commits": git_has_commits,
+        "git_changed": git_changed,
+        "total_bytes": total_bytes,
+        "est_tokens": est_tokens,
+        "truncated": truncated,
+        "top_files": [(rel, sz) for sz, rel in largest[:5]],
+        "top_dirs": top_dirs_by_size,
+    }
+
+
 class SummaryGUI:
     def __init__(self, root, core):
         self.root = root
@@ -691,6 +1061,9 @@ class SummaryGUI:
         self._recent_directories = load_recent_directories()
         self._preview_generation = 0
         self._preview_data = None
+        self._preview_tree_nodes = {}
+        self._preview_loaded_dirs = set()
+        self._preview_render_ctx = None
         self._preview_scanning = False
         self._preview_stale_during_scan = False
         # 「文件结构 · 放大选择」独立窗口状态
@@ -700,8 +1073,14 @@ class SummaryGUI:
         self._preview_popup_filter = None
         self._preview_popup_hint = None
         self._preview_popup_pending = False
+        self._preview_popup_nodes = {}
+        self._preview_popup_loaded_dirs = set()
+        self._preview_popup_render_ctx = None
         self._popup_selected_dirs = set()
         self._popup_selected_files = set()
+        self._popup_saved_open = set()
+        self._popup_saved_closed = set()
+        self._popup_last_filter_active = False
         self._popup_managed_tokens = set()
         self._popup_applying = False
         # 「排除目录」标签页状态
@@ -710,7 +1089,6 @@ class SummaryGUI:
         self._exclude_loaded = False
         self._exclude_dirty = True
         self._exclude_truncated = False
-        self._exclude_scan_result = None
         self._exclude_scan_cancel = None
         self._exclude_scan_progress = 0
         self._exclude_poll_after_id = None
@@ -726,22 +1104,49 @@ class SummaryGUI:
         self._exclude_counts = {}
         self._exclude_selected = set()
         self._exclude_visible_dirs = []
+        self._exclude_visible_set = set()
+        self._exclude_loaded_dirs = set()
+        self._exclude_covered = {}
+        self._exclude_partial = set()
         self._exclude_internal_update = False
+        self._defaults = None
+        self._exclude_text_after_id = None
+        self._exclude_pending_popup_sync = False
+        self._popup_filter_after_id = None
+        # 「智能配置」状态
+        self._smart_scanning = False
+        self._smart_undo_snapshot = None
+        self._smart_undo_index = None
+        self._smart_dialog = None
+        self._smart_dialog_apply_btn = None
+        self._smart_dialog_text = None
+        self._default_ui_state = None
+        self._config_hint_text = ""
+        self._config_hint_color = MUTED
+        self._config_btn_tip = None
         # 「最终生效配置」提示与弹窗状态
         self._config_hint_after_id = None
         self._effective_config_window = None
 
-        # 主题必须在任何控件创建之前落到模块全局：约 200 处 bg=CARD / fg=MUTED
-        # 是建控件时按名字求值的，晚一步就会 NameError、界面起不全。
-        self.theme = apply_theme()
+        # 模块导入期已调用 apply_theme() 落到模块全局；此处直接构建界面与样式
         self._build_style()
         self._build_ui()
         self._load_defaults()
+        self._default_ui_state = self._capture_smart_state()
         self._bind_preview_staleness()
         self._bind_exclude_tab()
         self._bind_config_hint()
         self._refresh_config_hint()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.root.bind("<Control-Return>", lambda _e: self._start())
+        self.root.bind("<F5>", self._on_f5_refresh)
+        self._on_secret_scan_toggle()
+        self._on_git_ref_toggle()
+        self._sync_clipboard_controls()
+        self._update_section_summaries()
+        self._update_tab_titles()
+        self._update_folder_button_state()
+        self._update_smart_undo_state()
         self.root.after(80, self._poll_queue)
         initial_dir = self.var_directory.get().strip()
         if initial_dir and os.path.isdir(initial_dir):
@@ -759,7 +1164,7 @@ class SummaryGUI:
             pass
 
         self.font_ui = pick_font(
-            ["Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "DejaVu Sans"]
+            ["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", "DejaVu Sans"]
         )
         self.font_mono = pick_font(
             ["Consolas", "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", "Courier New"]
@@ -783,7 +1188,7 @@ class SummaryGUI:
             bordercolor=BORDER,
             lightcolor=BORDER,
             darkcolor=BORDER,
-            padding=(8, 6),
+            padding=(7, 4),
         )
         style.map(
             "TEntry",
@@ -803,14 +1208,14 @@ class SummaryGUI:
             bordercolor=BORDER,
             lightcolor=BORDER,
             darkcolor=BORDER,
-            padding=(8, 5),
+            padding=(7, 4),
         )
         style.map(
             "TCombobox",
             fieldbackground=[("readonly", INPUT_BG), ("disabled", INPUT_DISABLED_BG)],
             foreground=[("disabled", DISABLED_FG)],
-            selectbackground=[("readonly", INPUT_BG), ("focus", INPUT_BG)],
-            selectforeground=[("readonly", TEXT), ("focus", TEXT)],
+            selectbackground=[("readonly", INPUT_BG)],
+            selectforeground=[("readonly", TEXT)],
             background=[("active", CARD), ("disabled", INPUT_DISABLED_BG)],
             arrowcolor=[("disabled", DISABLED_FG)],
             bordercolor=[("focus", ACCENT), ("active", HAIRLINE)],
@@ -820,15 +1225,19 @@ class SummaryGUI:
 
         self._style_button(
             "Primary.TButton", ACCENT, ON_ACCENT, ACCENT_HOVER, ACCENT_PRESSED, ACCENT,
-            PRIMARY_DISABLED_BG, PRIMARY_DISABLED_FG, (16, 8), (ui, 10, "bold"),
+            PRIMARY_DISABLED_BG, PRIMARY_DISABLED_FG, (14, 6), (ui, 9, "bold"),
         )
         self._style_button(
             "Soft.TButton", CARD, TEXT, BTN_SOFT_HOVER, BTN_SOFT_PRESS, BORDER,
-            SOFT_DISABLED_BG, SOFT_DISABLED_FG, (12, 7), (ui, 9),
+            SOFT_DISABLED_BG, SOFT_DISABLED_FG, (10, 5), (ui, 9),
         )
         self._style_button(
             "Tool.TButton", CARD, BTN_SOFT_TEXT, TOOL_HOVER, TOOL_PRESS, BORDER,
-            TOOL_DISABLED_BG, TOOL_DISABLED_FG, (9, 4), (ui, 9),
+            TOOL_DISABLED_BG, TOOL_DISABLED_FG, (8, 4), (ui, 9),
+        )
+        self._style_button(
+            "Soft.TMenubutton", CARD, TEXT, BTN_SOFT_HOVER, BTN_SOFT_PRESS, BORDER,
+            SOFT_DISABLED_BG, SOFT_DISABLED_FG, (10, 5), (ui, 9),
         )
 
         style.configure("TCheckbutton", background=CARD, foreground=TEXT, font=(ui, 9), padding=(2, 3))
@@ -848,12 +1257,13 @@ class SummaryGUI:
             thickness=6,
         )
 
+        row_h = max(26, tkfont.Font(family=ui, size=9).metrics("linespace") + 10)
         style.configure(
             "App.Treeview",
             background=CARD,
             fieldbackground=CARD,
             foreground=TEXT,
-            rowheight=28,
+            rowheight=row_h,
             font=(ui, 9),
             bordercolor=BORDER,
             lightcolor=CARD,
@@ -878,13 +1288,21 @@ class SummaryGUI:
         )
         style.map("App.Treeview.Heading", background=[("active", HEADING_ACTIVE)])
 
-        style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 0, 0, 0))
+        style.configure(
+            "TNotebook",
+            background=BG,
+            borderwidth=0,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+            tabmargins=(0, 0, 0, 0),
+        )
         style.configure(
             "TNotebook.Tab",
             background=TAB_BG,
             foreground=MUTED,
             font=(ui, 9, "bold"),
-            padding=(16, 7),
+            padding=(14, 6),
             borderwidth=0,
             focuscolor=BG,
         )
@@ -917,7 +1335,7 @@ class SummaryGUI:
             gripcount=0,
         )
         style.configure(
-            "Dark.Vertical.TScrollbar",
+            "Log.Vertical.TScrollbar",
             background=LOG_SCROLL_THUMB,
             troughcolor=LOG_BG,
             bordercolor=LOG_BG,
@@ -928,7 +1346,7 @@ class SummaryGUI:
             gripcount=0,
         )
         style.configure(
-            "Dark.Horizontal.TScrollbar",
+            "Log.Horizontal.TScrollbar",
             background=LOG_SCROLL_THUMB,
             troughcolor=LOG_BG,
             bordercolor=LOG_BG,
@@ -952,7 +1370,7 @@ class SummaryGUI:
             lightcolor=bg,
             darkcolor=bg,
             focuscolor=bg,
-            borderwidth=0,
+            borderwidth=1 if border != bg else 0,
             focusthickness=0,
             padding=padding,
             font=font,
@@ -981,45 +1399,23 @@ class SummaryGUI:
         screen_w = self.root.winfo_screenwidth()
         screen_h = self.root.winfo_screenheight()
         win_w = min(1100, max(760, screen_w - 80))
-        # 底部要留给任务栏 / 程序坞：Tk 是按**整块屏幕**居中的，不算任务栏，
-        # 之前窗口底边正好压在任务栏下面，最后一行提示被遮住（1600x900 实测）。
-        win_h = min(840, max(520, screen_h - 150))
-        self.root.minsize(min(940, win_w), min(720, win_h))
+        win_h = min(820, max(520, screen_h - 140))
+        self.root.minsize(min(920, win_w), min(580, win_h))
         pos_x = max(0, (screen_w - win_w) // 2)
-        pos_y = max(0, (screen_h - win_h) // 2 - 30)
+        pos_y = max(0, (screen_h - win_h) // 2 - 24)
         self.root.geometry("{}x{}+{}+{}".format(win_w, win_h, pos_x, pos_y))
-        ui = self.font_ui
 
         outer = tk.Frame(self.root, bg=BG)
-        outer.pack(fill="both", expand=True, padx=14, pady=(10, 8))
+        outer.pack(fill="both", expand=True, padx=12, pady=(10, 10))
         outer.columnconfigure(0, weight=1)
-        outer.rowconfigure(2, weight=1)  # 唯一伸缩行 = 文件结构预览（tabs）
+        outer.rowconfigure(3, weight=1)  # 唯一伸缩行 = 文件结构预览/排除/日志
 
-        # 构建顺序刻意等于视觉顺序（项目 / 扫描 / 预览 / 操作 / 高级选项）。
-        # Tk 的默认 Tab 焦点链按**创建顺序**排，原先先建高级选项再建预览区，
-        # 焦点就会跳过预览直接跑到窗口最底下那栏。grid 的 row 都是写死的，
-        # 所以只调整创建次序即可修正焦点，不影响布局。
+        # 动线顺序：项目 → 扫描设置 → 高级选项 → 预览/排除/日志 → 操作栏
         self._build_project_card(outer)
         self._build_scan_section(outer)
+        self._build_options_section(outer)
         self._build_tabs(outer)
         self._build_action_bar(outer)
-        self._build_options_section(outer)
-        self._build_footer(outer)
-
-    def _build_footer(self, outer):
-        """底部一行：左侧说明。复用原本就存在的行，不新增高度。"""
-        ui = self.font_ui
-        bar = tk.Frame(outer, bg=BG)
-        bar.grid(row=5, column=0, sticky="ew")
-        bar.columnconfigure(0, weight=1)
-        tk.Label(
-            bar,
-            text="核心脚本 summarize_text_forAI.py · 命令行参数仍然可用 · 关闭窗口不会影响已写入的文件",
-            bg=BG,
-            fg=MUTED,
-            font=(ui, 8),
-            anchor="w",
-        ).grid(row=0, column=0, sticky="w")
 
     def _build_project_card(self, outer):
         ui = self.font_ui
@@ -1027,8 +1423,8 @@ class SummaryGUI:
         card.grid(row=0, column=0, sticky="ew")
 
         body = tk.Frame(card, bg=CARD)
-        # 纵向留白从 12 收到 9：这块是常驻区，每多一行都要为所有分辨率买账
-        body.pack(fill="x", padx=14, pady=9)
+        # 纵向留白从 12 收到 8：这块是常驻区，每多一行都要为所有分辨率买账
+        body.pack(fill="x", padx=12, pady=8)
         body.columnconfigure(1, weight=1)
 
         self.var_directory = tk.StringVar()
@@ -1038,145 +1434,144 @@ class SummaryGUI:
         self.var_templates = tk.StringVar()
 
         tk.Label(body, text="项目目录", bg=CARD, fg=TEXT, font=(ui, 9, "bold")).grid(
-            row=0, column=0, sticky="w", pady=3
+            row=0, column=0, sticky="w", pady=2
         )
         self.dir_combo = ttk.Combobox(
-            body,
-            textvariable=self.var_directory,
-            values=self._recent_directories,
+            body, textvariable=self.var_directory, values=self._recent_directories
         )
-        self.dir_combo.grid(
-            row=0, column=1, sticky="ew", padx=(10, 10), pady=3
-        )
-        _ToolTip(
-            self.dir_combo,
-            "支持历史下拉，选中即填入；此处只填单个项目目录",
-            font_ui=ui,
-        )
+        self.dir_combo.grid(row=0, column=1, sticky="ew", padx=(10, 8), pady=2)
+        _ToolTip(self.dir_combo, "支持历史下拉，选中即填入；此处只填单个项目目录", font_ui=ui)
         self.dir_combo.bind(
             "<<ComboboxSelected>>", self._on_recent_directory_selected
         )
-        ttk.Button(body, text="浏览…", style="Soft.TButton", width=9, command=self._browse_directory).grid(
-            row=0, column=2, sticky="e", pady=3
+        self.dir_combo.bind("<Return>", self._on_recent_directory_selected)
+        ttk.Button(
+            body, text="浏览…", style="Soft.TButton", width=8, command=self._browse_directory
+        ).grid(row=0, column=2, sticky="e", padx=(0, 6), pady=2)
+        self.btn_effective_config = ttk.Button(
+            body, text="配置…", style="Soft.TButton", width=9, command=self._show_effective_config
+        )
+        self.btn_effective_config.grid(row=0, column=3, sticky="e", pady=2)
+        self._config_btn_tip = _ToolTip(
+            self.btn_effective_config, "查看最终生效配置及来源", font_ui=ui
         )
 
         tk.Label(body, text="输出文件", bg=CARD, fg=TEXT, font=(ui, 9, "bold")).grid(
-            row=1, column=0, sticky="w", pady=3
+            row=1, column=0, sticky="w", pady=2
         )
         self.entry_output = ttk.Entry(body, textvariable=self.var_output)
-        self.entry_output.grid(row=1, column=1, sticky="ew", padx=(10, 10), pady=3)
+        self.entry_output.grid(row=1, column=1, sticky="ew", padx=(10, 8), pady=2)
+        _ToolTip(self.entry_output, "输出为相对路径时按项目目录解析", font_ui=ui)
+        self.btn_output_browse = ttk.Button(
+            body, text="另存…", style="Soft.TButton", width=8, command=self._browse_output
+        )
+        self.btn_output_browse.grid(row=1, column=2, sticky="e", padx=(0, 6), pady=2)
+
+        # ✨ 智能配置按钮（主选项=本地自适应推荐，其余=极简场景预设 + 撤销）
+        self.btn_smart = ttk.Menubutton(body, text="智能 ▾", style="Soft.TMenubutton", width=9)
+        self.smart_menu = tk.Menu(self.btn_smart, tearoff=False)
+        self.smart_menu.add_command(
+            label="自适应体检并推荐…", command=self._run_smart_analyze
+        )
+        self.smart_menu.add_separator()
+        self.smart_menu.add_command(
+            label="贴给网页 AI（均衡 · 80k 预算）",
+            command=lambda: self._apply_smart_preset("web_ai"),
+        )
+        self.smart_menu.add_command(
+            label="Code Review（仅看 Git 改动）",
+            command=lambda: self._apply_smart_preset("review"),
+        )
+        self.smart_menu.add_command(
+            label="架构总览（超大仓库）",
+            command=lambda: self._apply_smart_preset("arch"),
+        )
+        self.smart_menu.add_command(
+            label="完整源码（小项目）",
+            command=lambda: self._apply_smart_preset("full"),
+        )
+        self.smart_menu.add_separator()
+        self.smart_menu.add_command(
+            label="撤销上次智能配置",
+            state="disabled",
+            command=self._undo_smart_config,
+        )
+        self._smart_undo_index = self.smart_menu.index("end")
+        self.smart_menu.add_command(
+            label="恢复默认参数",
+            command=lambda: self._apply_smart_preset("reset"),
+        )
+        self.btn_smart["menu"] = self.smart_menu
+        self.btn_smart.grid(row=1, column=3, sticky="e", pady=2)
         _ToolTip(
-            self.entry_output,
-            "输出为相对路径时按项目目录解析",
+            self.btn_smart,
+            "纯本地体检：自动检测技术栈/锁文件/噪音目录/Git 改动并推荐配置，支持撤销",
             font_ui=ui,
         )
-        self.btn_output_browse = ttk.Button(
-            body, text="另存为…", style="Soft.TButton", width=9, command=self._browse_output
-        )
-        self.btn_output_browse.grid(row=1, column=2, sticky="e", pady=3)
-
-        # 原先这里还有一整行"提示：…"常驻文案，与上面两处悬停提示内容重复，
-        # 已合并到悬停提示里，常驻区少一行。
-        config_row = tk.Frame(body, bg=CARD)
-        config_row.grid(
-            row=2, column=1, columnspan=2, sticky="ew", padx=(10, 0), pady=(5, 0)
-        )
-        config_row.columnconfigure(0, weight=1)
-        self.config_hint = tk.StringVar(
-            value="项目配置：未检测到 .ai-summary.json（当前使用界面参数与默认值）"
-        )
-        self.config_hint_label = tk.Label(
-            config_row,
-            textvariable=self.config_hint,
-            bg=CARD,
-            fg=MUTED,
-            font=(ui, 8),
-            anchor="w",
-            justify="left",
-        )
-        self.config_hint_label.grid(row=0, column=0, sticky="w")
-        self.btn_effective_config = ttk.Button(
-            config_row,
-            text="查看最终配置…",
-            style="Soft.TButton",
-            width=14,
-            command=self._show_effective_config,
-        )
-        self.btn_effective_config.grid(row=0, column=1, sticky="e", padx=(8, 0))
 
     def _build_scan_section(self, outer):
         ui = self.font_ui
         self.scan_section = CollapsibleSection(
-            outer,
-            "扫描设置",
-            "扩展名 · 排除项 · 模板取样目录",
-            expanded=False,
-            font_ui=ui,
+            outer, "扫描设置", "默认", expanded=False, font_ui=ui,
+            on_toggle=self._on_section_toggled,
         )
-        self.scan_section.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        self.scan_section.grid(row=1, column=0, sticky="ew", pady=(8, 0))
         scan = self.scan_section.body
         scan.columnconfigure(1, weight=1)
 
-        rows = (
-            ("扩展名", self.var_extensions),
-            ("排除项", self.var_exclude),
-            ("模板取样目录", self.var_templates),
+        tk.Label(scan, text="扩展名", bg=CARD, fg=TEXT, font=(ui, 9)).grid(
+            row=0, column=0, sticky="w", pady=3
         )
-        for row, (label, var) in enumerate(rows):
-            tk.Label(scan, text=label, bg=CARD, fg=TEXT, font=(ui, 9)).grid(
-                row=row, column=0, sticky="w", pady=4
-            )
-            ttk.Entry(scan, textvariable=var).grid(
-                row=row, column=1, sticky="ew", padx=(10, 0), pady=4
-            )
+        e_ext = ttk.Entry(scan, textvariable=self.var_extensions)
+        e_ext.grid(row=0, column=1, columnspan=2, sticky="ew", padx=(10, 0), pady=3)
+        _ToolTip(e_ext, "要收录的文本扩展名，逗号分隔（不区分大小写）", font_ui=ui)
+
+        tk.Label(scan, text="排除项", bg=CARD, fg=TEXT, font=(ui, 9)).grid(
+            row=1, column=0, sticky="w", pady=3
+        )
+        e_exc = ttk.Entry(scan, textvariable=self.var_exclude)
+        e_exc.grid(row=1, column=1, sticky="ew", padx=(10, 8), pady=3)
+        _ToolTip(
+            e_exc,
+            "目录（dist/ 或根锚定 /dist/）、相对路径、文件名或 *.通配符，逗号分隔",
+            font_ui=ui,
+        )
+        exc_btns = tk.Frame(scan, bg=CARD)
+        exc_btns.grid(row=1, column=2, sticky="e", pady=3)
         self.btn_exclude_pick = ttk.Button(
-            scan,
-            text="选择目录…",
-            style="Soft.TButton",
-            width=10,
+            exc_btns, text="选目录", style="Soft.TButton", width=8,
             command=self._open_exclude_dirs_tab,
         )
-        self.btn_exclude_pick.grid(row=1, column=2, sticky="e", padx=(8, 0), pady=4)
+        self.btn_exclude_pick.pack(side="left", padx=(0, 6))
         self.btn_exclude_preset = ttk.Menubutton(
-            scan,
-            text="预设…",
-            style="Soft.TButton",
-            width=8,
+            exc_btns, text="预设 ▾", style="Soft.TMenubutton", width=8
         )
         preset_menu = tk.Menu(self.btn_exclude_preset, tearoff=False)
         preset_menu.add_command(
-            label="AI Agent 配置目录（扫描主目录时用）",
+            label="AI Agent 全局配置目录（扫描主目录时用）",
             command=self._apply_agent_exclude_preset,
         )
         self.btn_exclude_preset["menu"] = preset_menu
-        self.btn_exclude_preset.grid(
-            row=2, column=2, sticky="e", padx=(8, 0), pady=4
+        self.btn_exclude_preset.pack(side="left")
+
+        tk.Label(scan, text="模板目录", bg=CARD, fg=TEXT, font=(ui, 9)).grid(
+            row=2, column=0, sticky="w", pady=3
         )
-        tk.Label(
-            scan,
-                text=(
-                    "三个字段作用不同：「扩展名」= 要收录的后缀（不区分大小写）；"
-                    "「排除项」= 目录 / 相对路径 / *.通配符，整条不进上下文；"
-                    "「模板取样目录」= 其中内容高度重复的目录，每个目录只读排序后的"
-                    "第一个文件当样例，其余标 [TEMPLATE-SKIP] 以省 Token（仍会列在目录树里）。"
-                    "可点「选择目录…」点选，或点「预设…」追加 AI Agent 配置目录。"
-                ),
-            bg=CARD,
-            fg=MUTED,
-            font=(ui, 8),
-        ).grid(row=3, column=1, columnspan=2, sticky="w", padx=(10, 0), pady=(2, 0))
+        e_tpl = ttk.Entry(scan, textvariable=self.var_templates)
+        e_tpl.grid(row=2, column=1, columnspan=2, sticky="ew", padx=(10, 0), pady=3)
+        _ToolTip(
+            e_tpl,
+            "内容高度重复的目录：每组仅保留排序后的第 1 个文件正文，其余标 [TEMPLATE-SKIP]",
+            font_ui=ui,
+        )
 
     def _build_options_section(self, outer):
         ui = self.font_ui
         self.options_section = CollapsibleSection(
-            outer,
-            "高级选项",
-            "格式 · 精简 · Token 预算 · 敏感信息 · 内容规则 · 仅变更文件",
-            expanded=False,
-            font_ui=ui,
+            outer, "高级选项", "默认", expanded=False, font_ui=ui,
+            on_toggle=self._on_section_toggled,
         )
-        # 放在最后一行：低频参数不该和文件预览抢主区。默认值与参数集合一律不动。
-        self.options_section.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        self.options_section.grid(row=2, column=0, sticky="ew", pady=(8, 0))
         options = self.options_section.body
 
         self.var_simplify = tk.StringVar(value="none")
@@ -1190,95 +1585,106 @@ class SummaryGUI:
         self.var_content_rules = tk.StringVar(value="")
         self.var_max_files = tk.StringVar(value="0")
         self.var_max_total_size = tk.StringVar(value="")
-        self.var_max_depth = tk.StringVar()
+        self.var_max_depth = tk.StringVar(value="12")
 
-        fields = tk.Frame(options, bg=CARD)
-        fields.pack(fill="x")
-        for col in range(4):
-            fields.columnconfigure(col, weight=1, uniform="opt")
-
-        def make_field(col, title, factory, row=0, columnspan=1):
-            wrap = tk.Frame(fields, bg=CARD)
-            wrap.grid(
-                row=row,
-                column=col,
-                columnspan=columnspan,
-                sticky="ew",
-                padx=(0 if col == 0 else 12, 0),
-                pady=(0 if row == 0 else 8, 0),
+        def compact_field(parent, title, factory, tip="", expand=False):
+            wrap = tk.Frame(parent, bg=CARD)
+            wrap.pack(
+                side="left",
+                fill="x" if expand else "none",
+                expand=expand,
+                padx=(0, 10) if not expand else (0, 0),
             )
-            tk.Label(wrap, text=title, bg=CARD, fg=MUTED, font=(ui, 8)).pack(anchor="w")
+            lbl = tk.Label(wrap, text=title, bg=CARD, fg=MUTED, font=(ui, 9))
+            lbl.pack(anchor="w")
             widget = factory(wrap)
-            widget.pack(fill="x", pady=(4, 0))
+            widget.pack(fill="x" if expand else "none", anchor="w", pady=(2, 0))
+            if tip:
+                _ToolTip(lbl, tip, font_ui=ui)
+                _ToolTip(widget, tip, font_ui=ui)
             return widget
 
-        make_field(
-            0, "精简模式",
+        row1 = tk.Frame(options, bg=CARD)
+        row1.pack(fill="x")
+        compact_field(
+            row1, "输出格式",
             lambda p: ttk.Combobox(
-                p,
-                textvariable=self.var_simplify,
+                p, textvariable=self.var_format,
+                values=("markdown", "xml", "json"), state="readonly", width=10,
+            ),
+            "markdown 适合粘贴给网页 AI；xml/json 适合脚本处理",
+        )
+        compact_field(
+            row1, "精简",
+            lambda p: ttk.Combobox(
+                p, textvariable=self.var_simplify,
                 values=("none", "comments", "bulky", "skeleton", "all"),
-                state="readonly",
+                state="readonly", width=10,
             ),
+            "comments 去注释 / bulky 压长数据 / skeleton 仅骨架 / all 合并(comments+bulky)",
         )
-        make_field(1, "相似度阈值 (0-1)", lambda p: ttk.Entry(p, textvariable=self.var_threshold))
-        make_field(2, "单文件读取上限 (字节)", lambda p: ttk.Entry(p, textvariable=self.var_max_read))
-        make_field(3, "相似度文件上限 (字节)", lambda p: ttk.Entry(p, textvariable=self.var_max_sim))
-
-        make_field(
-            0, "输出格式",
+        compact_field(
+            row1, "相似度",
+            lambda p: ttk.Entry(p, textvariable=self.var_threshold, width=7),
+            "0 到 1 之间（不含 0），默认 0.90",
+        )
+        compact_field(
+            row1, "Token 预算",
+            lambda p: ttk.Entry(p, textvariable=self.var_token_budget, width=9),
+            "0=不限；超限仍生成输出并弹出提醒",
+        )
+        compact_field(
+            row1, "编码",
             lambda p: ttk.Combobox(
-                p,
-                textvariable=self.var_format,
-                values=("markdown", "xml", "json"),
-                state="readonly",
-            ),
-            row=1,
-        )
-        make_field(
-            1, "Token 预算 (0=不限；超限退出码 3)",
-            lambda p: ttk.Entry(p, textvariable=self.var_token_budget),
-            row=1,
-        )
-        make_field(
-            2, "Token 编码 (tiktoken 未装时自动估算)",
-            lambda p: ttk.Combobox(
-                p,
-                textvariable=self.var_token_encoding,
+                p, textvariable=self.var_token_encoding,
                 values=("cl100k_base", "o200k_base", "p50k_base"),
-                state="readonly",
+                state="readonly", width=12,
             ),
-            row=1,
+            "未安装 tiktoken 时自动使用启发式估算",
         )
-        make_field(
-            3, "分卷大小 (如 500kb；留空不拆分)",
-            lambda p: ttk.Entry(p, textvariable=self.var_split_size),
-            row=1,
+        compact_field(
+            row1, "分卷",
+            lambda p: ttk.Entry(p, textvariable=self.var_split_size, width=9),
+            "如 500kb / 2mb；留空不拆分（仅 markdown 写文件模式）",
         )
 
-        make_field(
-            0, "按路径内容规则（pattern=level，逗号分隔，首条命中生效）",
+        row2 = tk.Frame(options, bg=CARD)
+        row2.pack(fill="x", pady=(7, 0))
+        compact_field(
+            row2, "最多文件",
+            lambda p: ttk.Entry(p, textvariable=self.var_max_files, width=7),
+            "写入正文的文件数上限；0=不限",
+        )
+        compact_field(
+            row2, "层级",
+            lambda p: ttk.Entry(p, textvariable=self.var_max_depth, width=5),
+            "相对路径最大深度（根文件为 1）；0=不限",
+        )
+        compact_field(
+            row2, "总大小",
+            lambda p: ttk.Entry(p, textvariable=self.var_max_total_size, width=9),
+            "如 8mb / 20mb；留空或 0=不限",
+        )
+        compact_field(
+            row2, "单文件(B)",
+            lambda p: ttk.Entry(p, textvariable=self.var_max_read, width=9),
+            "单个文件最大读取字节数；0=不限",
+        )
+        compact_field(
+            row2, "相似度(B)",
+            lambda p: ttk.Entry(p, textvariable=self.var_max_sim, width=9),
+            "参与两两相似度比对的最大单文件字节数",
+        )
+        row3 = tk.Frame(options, bg=CARD)
+        row3.pack(fill="x", pady=(7, 0))
+        compact_field(
+            row3, "内容规则（pattern=level 逗号分隔，首条命中生效）",
             lambda p: ttk.Entry(p, textvariable=self.var_content_rules),
-            row=2,
-            columnspan=2,
-        )
-        make_field(
-            2, "最多写入文件数 (0=不限)",
-            lambda p: ttk.Entry(p, textvariable=self.var_max_files),
-            row=2,
-        )
-        make_field(
-            3, "正文总大小上限 (如 20mb；留空不限)",
-            lambda p: ttk.Entry(p, textvariable=self.var_max_total_size),
-            row=2,
-        )
-        make_field(
-            0, "目录层级上限 (0=不限)",
-            lambda p: ttk.Entry(p, textvariable=self.var_max_depth),
-            row=3,
+            "level: full/comments/bulky/skeleton/all/placeholder/exclude",
+            expand=True,
         )
 
-        tk.Frame(options, bg=SEPARATOR, height=1).pack(fill="x", pady=(12, 10))
+        tk.Frame(options, bg=SEPARATOR, height=1).pack(fill="x", pady=(10, 8))
 
         self.var_metadata = tk.BooleanVar(value=False)
         self.var_no_gitignore = tk.BooleanVar(value=False)
@@ -1296,96 +1702,95 @@ class SummaryGUI:
 
         checks = tk.Frame(options, bg=CARD)
         checks.pack(fill="x")
-        ttk.Checkbutton(
-            checks, text="写入文件大小/时间/编码", variable=self.var_metadata
-        ).grid(row=0, column=0, sticky="w", padx=(0, 16), pady=2)
-        ttk.Checkbutton(
-            checks, text="忽略 .gitignore", variable=self.var_no_gitignore
-        ).grid(row=0, column=1, sticky="w", padx=(0, 16), pady=2)
-        ttk.Checkbutton(
-            checks, text="忽略 .ai-summaryignore", variable=self.var_no_ai_summaryignore
-        ).grid(row=0, column=2, sticky="w", padx=(0, 16), pady=2)
-        self.chk_no_clipboard = ttk.Checkbutton(
-            checks, text="不写剪贴板", variable=self.var_no_clipboard
+        checks_r1 = tk.Frame(checks, bg=CARD)
+        checks_r1.pack(fill="x", pady=(0, 2))
+        ttk.Checkbutton(checks_r1, text="元数据(大小/时间/编码)", variable=self.var_metadata).pack(
+            side="left", padx=(0, 14)
         )
-        self.chk_no_clipboard.grid(row=0, column=3, sticky="w", padx=(0, 16), pady=2)
+        ttk.Checkbutton(checks_r1, text="忽略 .gitignore", variable=self.var_no_gitignore).pack(
+            side="left", padx=(0, 14)
+        )
+        ttk.Checkbutton(checks_r1, text="忽略 .ai-summaryignore", variable=self.var_no_ai_summaryignore).pack(
+            side="left", padx=(0, 14)
+        )
+        self.chk_no_clipboard = ttk.Checkbutton(checks_r1, text="不写剪贴板", variable=self.var_no_clipboard)
+        self.chk_no_clipboard.pack(side="left", padx=(0, 14))
         self.chk_clipboard_only = ttk.Checkbutton(
-            checks,
-            text="仅复制到剪贴板（不写文件）",
-            variable=self.var_clipboard_only,
+            checks_r1, text="仅复制到剪贴板", variable=self.var_clipboard_only,
             command=self._on_clipboard_only_toggle,
         )
-        self.chk_clipboard_only.grid(row=0, column=4, sticky="w", pady=2)
+        self.chk_clipboard_only.pack(side="left")
 
-        ttk.Checkbutton(
-            checks, text="详细日志（逐文件）", variable=self.var_verbose
-        ).grid(row=1, column=0, sticky="w", padx=(0, 16), pady=2)
-        ttk.Checkbutton(
-            checks, text="敏感信息扫描", variable=self.var_secret_scan
-        ).grid(row=1, column=1, sticky="w", padx=(0, 12), pady=2)
-        secret_wrap = tk.Frame(checks, bg=CARD)
-        secret_wrap.grid(row=1, column=2, sticky="w", padx=(0, 16), pady=2)
-        tk.Label(
-            secret_wrap, text="发现后动作", bg=CARD, fg=MUTED, font=(ui, 8)
-        ).pack(side="left", padx=(0, 6))
-        ttk.Combobox(
-            secret_wrap,
-            textvariable=self.var_secret_action,
-            values=("redact", "warn", "exclude"),
-            state="readonly",
-            width=8,
-        ).pack(side="left")
-        ttk.Checkbutton(
-            checks, text="正文加行号", variable=self.var_line_numbers
-        ).grid(row=1, column=3, sticky="w", padx=(0, 16), pady=2)
-
-        git_row = tk.Frame(checks, bg=CARD)
-        git_row.grid(row=2, column=0, columnspan=5, sticky="w", pady=2)
-        ttk.Checkbutton(
-            git_row, text="仅变更文件（Git）", variable=self.var_changed_only
-        ).pack(side="left", padx=(0, 12))
-        tk.Label(
-            git_row, text="基准 ref", bg=CARD, fg=MUTED, font=(ui, 8)
-        ).pack(side="left")
-        ttk.Entry(git_row, textvariable=self.var_changed_base, width=12).pack(
-            side="left", padx=(4, 16)
+        checks_r2 = tk.Frame(checks, bg=CARD)
+        checks_r2.pack(fill="x", pady=(2, 2))
+        ttk.Checkbutton(checks_r2, text="详细日志", variable=self.var_verbose).pack(
+            side="left", padx=(0, 14)
         )
         ttk.Checkbutton(
-            git_row, text="包含 git diff", variable=self.var_include_diff
-        ).pack(side="left", padx=(0, 16))
-        tk.Label(
-            git_row, text="git log 条数", bg=CARD, fg=MUTED, font=(ui, 8)
-        ).pack(side="left")
+            checks_r2, text="敏感信息扫描", variable=self.var_secret_scan,
+            command=self._on_secret_scan_toggle,
+        ).pack(side="left", padx=(0, 10))
+        secret_wrap = tk.Frame(checks_r2, bg=CARD)
+        secret_wrap.pack(side="left", padx=(0, 14))
+        tk.Label(secret_wrap, text="动作", bg=CARD, fg=MUTED, font=(ui, 9)).pack(
+            side="left", padx=(0, 4)
+        )
+        self.cb_secret_action = ttk.Combobox(
+            secret_wrap, textvariable=self.var_secret_action,
+            values=("redact", "warn", "exclude"), state="readonly", width=8,
+        )
+        self.cb_secret_action.pack(side="left")
+        ttk.Checkbutton(checks_r2, text="正文加行号", variable=self.var_line_numbers).pack(
+            side="left", padx=(0, 14)
+        )
+
+        git_row = tk.Frame(checks, bg=CARD)
+        git_row.pack(fill="x", pady=(3, 0))
+        self.chk_changed_only = ttk.Checkbutton(
+            git_row, text="仅变更文件（Git）", variable=self.var_changed_only,
+            command=self._on_git_ref_toggle,
+        )
+        self.chk_changed_only.pack(side="left", padx=(0, 12))
+        self.chk_include_diff = ttk.Checkbutton(
+            git_row, text="包含 git diff", variable=self.var_include_diff,
+            command=self._on_git_ref_toggle,
+        )
+        self.chk_include_diff.pack(side="left", padx=(0, 12))
+        tk.Label(git_row, text="基准 ref", bg=CARD, fg=MUTED, font=(ui, 9)).pack(side="left")
+        self.entry_changed_base = ttk.Entry(git_row, textvariable=self.var_changed_base, width=11)
+        self.entry_changed_base.pack(side="left", padx=(4, 14))
+        tk.Label(git_row, text="git log 条数", bg=CARD, fg=MUTED, font=(ui, 9)).pack(side="left")
         ttk.Entry(git_row, textvariable=self.var_include_log, width=5).pack(
             side="left", padx=(4, 0)
         )
 
-        tk.Frame(options, bg=SEPARATOR, height=1).pack(fill="x", pady=(10, 8))
+        tk.Frame(options, bg=SEPARATOR, height=1).pack(fill="x", pady=(8, 6))
         tk.Label(
-            options,
-            text="任务说明（可选，写入 summary 的 Task Instructions 章节；直接作为 --instruction-text 传入）",
-            bg=CARD,
-            fg=MUTED,
-            font=(ui, 8),
-            anchor="w",
+            options, text="任务说明（可选 · 写入 Task Instructions）",
+            bg=CARD, fg=MUTED, font=(ui, 9), anchor="w",
         ).pack(fill="x")
         self.txt_instructions = tk.Text(
             options,
             height=3,
             wrap="word",
             font=(ui, 9),
-            bg=FIELD_BG,
+            bg=INPUT_BG,
             fg=TEXT,
-            relief="solid",
-            borderwidth=1,
-            highlightthickness=0,
+            insertbackground=TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=ACCENT,
+            padx=8,
+            pady=5,
         )
-        self.txt_instructions.pack(fill="x", pady=(4, 0))
+        self.txt_instructions.pack(fill="x", pady=(3, 0))
 
     def _build_action_bar(self, outer):
         ui = self.font_ui
         actions = tk.Frame(outer, bg=BG)
-        actions.grid(row=3, column=0, sticky="ew", pady=(12, 8))
+        actions.grid(row=4, column=0, sticky="ew", pady=(10, 0))
 
         left = tk.Frame(actions, bg=BG)
         left.pack(side="left")
@@ -1423,7 +1828,7 @@ class SummaryGUI:
     def _progress_start(self):
         self.progress.stop()
         self.progress.configure(mode="indeterminate", value=0)
-        self.progress.start(12)
+        self.progress.start(40)
 
     def _progress_stop(self):
         self.progress.stop()
@@ -1436,22 +1841,49 @@ class SummaryGUI:
         self.status.set(text)
         self.status_label.configure(fg=MUTED if color is None else color)
 
+    def _update_tab_titles(self):
+        """动态更新标签页标题：预览计数、已排除目录数、运行中日志标记。"""
+        if not hasattr(self, "tabs") or self.closed:
+            return
+        try:
+            preview_title = "文件结构预览"
+            if self._preview_scanning:
+                preview_title = "文件结构预览 …"
+            elif self._preview_data:
+                included = len(self._preview_data.get("included") or [])
+                visible = len(self._preview_data.get("all_visible") or [])
+                preview_title = f"文件结构预览 ({included:,}/{visible:,})"
+            self.tabs.tab(self.preview_tab, text=preview_title)
+
+            exclude_title = "排除目录"
+            if self._exclude_loaded:
+                exclude_title = f"排除目录 ({len(self._exclude_selected):,})"
+            self.tabs.tab(self.exclude_tab, text=exclude_title)
+
+            log_title = "运行日志"
+            if self.running:
+                log_title = "运行日志 ●"
+            self.tabs.tab(self.log_tab, text=log_title)
+        except (tk.TclError, AttributeError):
+            pass
+
     # ------------------------------------------------------------------
     # 标签页：文件结构预览 / 排除目录 / 运行日志
     # ------------------------------------------------------------------
     def _build_tabs(self, outer):
         self.tabs = ttk.Notebook(outer)
         # 主区：文件结构预览紧跟扫描概览，并持有唯一的伸缩权重（见 rowconfigure）
-        self.tabs.grid(row=2, column=0, sticky="nsew")
+        self.tabs.grid(row=3, column=0, sticky="nsew", pady=(8, 0))
         self.preview_tab = tk.Frame(self.tabs, bg=CARD)
         self.exclude_tab = tk.Frame(self.tabs, bg=CARD)
         self.log_tab = tk.Frame(self.tabs, bg=CARD)
-        self.tabs.add(self.preview_tab, text="  文件结构预览  ")
-        self.tabs.add(self.exclude_tab, text="  排除目录  ")
-        self.tabs.add(self.log_tab, text="  运行日志  ")
+        self.tabs.add(self.preview_tab, text="文件结构预览")
+        self.tabs.add(self.exclude_tab, text="排除目录")
+        self.tabs.add(self.log_tab, text="运行日志")
         self._build_preview_tab()
         self._build_exclude_tab()
         self._build_log_tab()
+        self._update_tab_titles()
 
     def _build_exclude_tab(self):
         ui = self.font_ui
@@ -1478,8 +1910,23 @@ class SummaryGUI:
             fg=MUTED,
             font=(ui, 9),
             anchor="w",
+            justify="left",
         )
         self.exclude_summary_label.grid(row=0, column=1, sticky="w", padx=(12, 8))
+
+        def _update_exclude_summary_wrap(_event=None):
+            try:
+                avail = (
+                    toolbar.winfo_width()
+                    - self.btn_exclude_refresh.winfo_reqwidth()
+                    - controls.winfo_reqwidth()
+                    - 36
+                )
+                self.exclude_summary_label.configure(wraplength=max(120, avail))
+            except tk.TclError:
+                pass
+
+        toolbar.bind("<Configure>", _update_exclude_summary_wrap, add="+")
 
         controls = tk.Frame(toolbar, bg=CARD)
         controls.grid(row=0, column=2, sticky="e")
@@ -1514,6 +1961,7 @@ class SummaryGUI:
             justify="left",
         )
         self.exclude_hint_label.pack(side="bottom", fill="x", padx=14, pady=(0, 10))
+        bind_wrap(self.exclude_hint_label, tab, pad=28)
 
         wrap = tk.Frame(tab, bg=CARD)
         wrap.pack(side="top", fill="both", expand=True, padx=12, pady=(0, 6))
@@ -1530,12 +1978,8 @@ class SummaryGUI:
         self.exclude_tree.heading("#0", text="目录（点击勾选排除）", anchor="w")
         self.exclude_tree.heading("files", text="文件数", anchor="e")
         self.exclude_tree.heading("subdirs", text="子目录", anchor="e")
-        # 「排除状态」只回答一件事：这个目录/文件**有没有被设成排除规则**，
-        # 取值 已排除 / 随上级排除 / 部分排除 / 未排除。
-        # 它**不表示**会不会进正文——那是「说明」列的"纳入正文 / 不纳入正文"，
-        # 由核心引擎按扩展名白名单、大小与护栏决定。
-        # 早先这里用"纳入"表示"未设排除"，与"不纳入正文"并排显示时自相矛盾
-        # （archive/ 目录显示纳入，里面两个 .bak 显示不纳入正文），故统一改名。
+        # 「排除状态」只表示目录有没有命中目录排除规则（已排除 / 随上级排除 / 部分排除 / 未排除），
+        # 不代表其内文件是否纳入正文（由扩展名、大小与护栏决定）。
         self.exclude_tree.heading("state", text="排除状态", anchor="w")
         self.exclude_tree.column("#0", width=500, minwidth=200, stretch=True)
         self.exclude_tree.column("files", width=90, minwidth=70, stretch=False, anchor="e")
@@ -1569,6 +2013,7 @@ class SummaryGUI:
         self.exclude_tree.tag_configure("placeholder", foreground=MUTED)
         self.exclude_tree.bind("<Button-1>", self._on_exclude_tree_click)
         self.exclude_tree.bind("<space>", self._on_exclude_tree_space)
+        self.exclude_tree.bind("<<TreeviewOpen>>", self._on_exclude_tree_open)
 
         self._set_exclude_placeholder("选择项目目录后点击「刷新目录」查看目录。")
 
@@ -1586,9 +2031,29 @@ class SummaryGUI:
 
         self.preview_summary = tk.StringVar(value="选择项目目录后，点击「刷新预览」查看文件结构。")
         self.preview_summary_label = tk.Label(
-            toolbar, textvariable=self.preview_summary, bg=CARD, fg=MUTED, font=(ui, 9), anchor="w"
+            toolbar,
+            textvariable=self.preview_summary,
+            bg=CARD,
+            fg=MUTED,
+            font=(ui, 9),
+            anchor="w",
+            justify="left",
         )
         self.preview_summary_label.grid(row=0, column=1, sticky="w", padx=(12, 8))
+
+        def _update_preview_summary_wrap(_event=None):
+            try:
+                avail = (
+                    toolbar.winfo_width()
+                    - self.btn_preview_refresh.winfo_reqwidth()
+                    - controls.winfo_reqwidth()
+                    - 36
+                )
+                self.preview_summary_label.configure(wraplength=max(120, avail))
+            except tk.TclError:
+                pass
+
+        toolbar.bind("<Configure>", _update_preview_summary_wrap, add="+")
 
         controls = tk.Frame(toolbar, bg=CARD)
         controls.grid(row=0, column=2, sticky="e")
@@ -1608,22 +2073,22 @@ class SummaryGUI:
         )
         self.btn_preview_popup.pack(side="left", padx=(0, 4))
         self.btn_preview_depth1 = ttk.Button(
-            controls, text="展开 1 层", style="Tool.TButton",
+            controls, text="1层", style="Tool.TButton",
             command=lambda: self._expand_to_depth(1),
         )
         self.btn_preview_depth1.pack(side="left", padx=(0, 4))
         self.btn_preview_depth2 = ttk.Button(
-            controls, text="展开 2 层", style="Tool.TButton",
+            controls, text="2层", style="Tool.TButton",
             command=lambda: self._expand_to_depth(2),
         )
         self.btn_preview_depth2.pack(side="left", padx=(0, 4))
         self.btn_preview_expand_all = ttk.Button(
-            controls, text="全部展开", style="Tool.TButton",
+            controls, text="全展", style="Tool.TButton",
             command=lambda: self._expand_to_depth(9999),
         )
         self.btn_preview_expand_all.pack(side="left", padx=(0, 4))
         self.btn_preview_collapse_all = ttk.Button(
-            controls, text="折叠全部", style="Tool.TButton",
+            controls, text="全折", style="Tool.TButton",
             command=lambda: self._expand_to_depth(0),
         )
         self.btn_preview_collapse_all.pack(side="left")
@@ -1651,7 +2116,7 @@ class SummaryGUI:
         self.preview_tree.heading("#0", text="文件结构", anchor="w")
         self.preview_tree.heading("status", text="状态", anchor="w")
         self.preview_tree.column("#0", width=680, minwidth=260, stretch=True)
-        self.preview_tree.column("status", width=150, minwidth=110, stretch=False, anchor="w")
+        self.preview_tree.column("status", width=200, minwidth=130, stretch=False, anchor="w")
         self.preview_tree.grid(row=0, column=0, sticky="nsew")
 
         yscroll = ttk.Scrollbar(
@@ -1669,6 +2134,9 @@ class SummaryGUI:
         self.preview_tree.tag_configure("skipped", foreground=WARN)
         self.preview_tree.tag_configure("other", foreground=MUTED)
         self.preview_tree.tag_configure("placeholder", foreground=MUTED)
+        self.preview_tree.tag_configure("row_alt", background=ROW_ALT)
+        self.preview_tree.bind("<Button-1>", self._on_preview_tree_click)
+        self.preview_tree.bind("<<TreeviewOpen>>", self._on_preview_tree_open)
         self.preview_tree.bind("<Double-1>", self._on_preview_double_click)
 
         self._set_preview_placeholder("选择项目目录后，点击「刷新预览」查看文件结构。")
@@ -1685,6 +2153,9 @@ class SummaryGUI:
             fg=MUTED,
             font=(self.font_ui, 8),
         ).pack(side="left")
+        ttk.Button(
+            bar, text="复制日志", style="Tool.TButton", command=self._copy_log
+        ).pack(side="right", padx=(0, 6))
         ttk.Button(
             bar, text="清空日志", style="Tool.TButton", command=self._clear_log
         ).pack(side="right")
@@ -1713,11 +2184,11 @@ class SummaryGUI:
         )
         self.log.grid(row=0, column=0, sticky="nsew")
         yscroll = ttk.Scrollbar(
-            wrap, orient="vertical", command=self.log.yview, style="Dark.Vertical.TScrollbar"
+            wrap, orient="vertical", command=self.log.yview, style="Log.Vertical.TScrollbar"
         )
         yscroll.grid(row=0, column=1, sticky="ns")
         xscroll = ttk.Scrollbar(
-            wrap, orient="horizontal", command=self.log.xview, style="Dark.Horizontal.TScrollbar"
+            wrap, orient="horizontal", command=self.log.xview, style="Log.Horizontal.TScrollbar"
         )
         xscroll.grid(row=1, column=0, sticky="ew")
         self.log.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
@@ -1740,6 +2211,8 @@ class SummaryGUI:
     def _set_preview_placeholder(self, text):
         tree = self.preview_tree
         tree.delete(*tree.get_children(""))
+        self._preview_tree_nodes = {}
+        self._preview_loaded_dirs = set()
         tree.insert("", "end", iid="placeholder", text=text, values=("",), tags=("placeholder",))
 
     def _bind_preview_staleness(self):
@@ -1859,7 +2332,7 @@ class SummaryGUI:
             self._config_hint_after_id = None
         try:
             self._config_hint_after_id = self.root.after(
-                180, self._run_config_hint_refresh
+                280, self._run_config_hint_refresh
             )
         except tk.TclError:
             self._config_hint_after_id = None
@@ -1913,9 +2386,14 @@ class SummaryGUI:
                 git_item["source_label"] = self.core.CONFIG_SOURCE_LABELS.get(
                     git_source, git_source
                 )
+        stdout_mode = (
+            args.output == "-"
+            and not bool(getattr(args, "clipboard_only", clipboard_only))
+        )
         state = {
             "argv": list(argv),
-            "output": effective_output if effective_output else output,
+            "output": None if stdout_mode else (effective_output if effective_output else output),
+            "stdout_mode": stdout_mode,
             "clipboard_only": bool(getattr(args, "clipboard_only", clipboard_only)),
             "args": args,
             "root_dir": root_dir,
@@ -1928,6 +2406,9 @@ class SummaryGUI:
         if state["clipboard_only"]:
             if "output" in snapshot:
                 snapshot["output"]["value"] = "-（仅复制到剪贴板，不写文件）"
+        elif stdout_mode:
+            if "output" in snapshot:
+                snapshot["output"]["value"] = "-（stdout；GUI 暂不支持）"
         text, color, overridden = self._describe_config_state(state)
         state["config_hint"] = text
         state["config_hint_color"] = color
@@ -1977,11 +2458,28 @@ class SummaryGUI:
         return text, WARN, overridden
 
     def _apply_config_hint(self, text, color):
+        self._config_hint_text = text
+        self._config_hint_color = color
         try:
-            self.config_hint.set(text)
-            self.config_hint_label.configure(fg=color)
+            title = "AI Project Summary"
+            btn_text = "配置…"
+            if "配置解析失败" in text:
+                title += " · 配置错误"
+                btn_text = "配置 !"
+            elif "已加载项目配置" in text:
+                title += " · 项目配置" + (" ⚠" if color == WARN else "")
+                btn_text = "配置*…" if color == WARN else "配置…"
+            self.root.title(title)
+            if hasattr(self, "btn_effective_config"):
+                self.btn_effective_config.configure(text=btn_text)
         except tk.TclError:
             pass
+        tip = getattr(self, "_config_btn_tip", None)
+        if tip is not None:
+            try:
+                tip.text = text
+            except Exception:
+                pass
 
     def _update_config_hint(self, state):
         self._apply_config_hint(state["config_hint"], state["config_hint_color"])
@@ -1989,12 +2487,566 @@ class SummaryGUI:
     def _refresh_config_hint(self):
         if self.closed:
             return
+        if not self.var_directory.get().strip():
+            self._apply_config_hint("选择项目目录后可查看最终生效配置及来源", MUTED)
+            self._update_section_summaries()
+            return
         try:
             state = self._effective_state()
         except ValueError as exc:
             self._apply_config_hint("配置解析失败：" + str(exc), DANGER)
+        else:
+            self._update_config_hint(state)
+        self._update_section_summaries()
+
+    def _update_section_summaries(self):
+        """折叠分区标题右侧的实时摘要（只显示当前设置，不参与参数解析）。"""
+        if self.closed:
             return
-        self._update_config_hint(state)
+        try:
+            raw_ext = self.var_extensions.get().replace("\n", ",")
+            ext_count = len([e for e in raw_ext.split(",") if e.strip()])
+            exc_count = len(split_exclude_tokens(self.var_exclude.get()))
+            tpl_count = len(split_exclude_tokens(self.var_templates.get()))
+            self.scan_section.set_subtitle(
+                f"{ext_count} 后缀 · {exc_count} 排除 · {tpl_count} 模板"
+            )
+
+            parts = [self.var_format.get().strip() or "markdown"]
+            simplify = self.var_simplify.get().strip() or "none"
+            if simplify != "none":
+                parts.append(f"精简 {simplify}")
+            budget = self.var_token_budget.get().strip()
+            if budget and budget != "0":
+                parts.append(f"预算 {budget}")
+            if self.var_changed_only.get():
+                parts.append("仅变更")
+            if self.var_include_diff.get():
+                parts.append("diff")
+            log_count = self.var_include_log.get().strip()
+            if log_count and log_count != "0":
+                parts.append(f"log {log_count}")
+            if not self.var_secret_scan.get():
+                parts.append("敏感扫描关")
+            rules = self.var_content_rules.get().strip()
+            if rules:
+                parts.append("内容规则")
+            self.options_section.set_subtitle(" · ".join(parts))
+        except (tk.TclError, AttributeError):
+            pass
+
+    # ------------------------------------------------------------------
+    # 智能配置：纯本地分析 → 预览确认 → 应用 → 撤销
+    # ------------------------------------------------------------------
+    def _capture_smart_state(self):
+        return {
+            name: getattr(self, name).get()
+            for name in SMART_SETTING_ATTRS
+            if hasattr(self, name)
+        }
+
+    def _diff_smart_settings(self, settings):
+        current = self._capture_smart_state()
+        return {
+            key: value
+            for key, value in (settings or {}).items()
+            if key in current and current[key] != value
+        }
+
+    def _update_smart_undo_state(self):
+        menu = getattr(self, "smart_menu", None)
+        index = getattr(self, "_smart_undo_index", None)
+        if menu is None or index is None:
+            return
+        try:
+            menu.entryconfigure(
+                index,
+                state="normal" if self._smart_undo_snapshot is not None else "disabled",
+            )
+        except tk.TclError:
+            pass
+
+    def _sync_after_smart_apply(self):
+        self._sync_clipboard_controls()
+        self._on_secret_scan_toggle()
+        self._on_git_ref_toggle()
+        self._update_folder_button_state()
+        self._update_section_summaries()
+        self._update_tab_titles()
+        self._refresh_config_hint()
+
+    def _apply_smart_settings(self, settings, label):
+        settings = self._diff_smart_settings(settings)
+        if not settings:
+            self._set_status(f"智能配置：{label}（无需修改）", MUTED)
+            return False
+        self._smart_undo_snapshot = self._capture_smart_state()
+        self._update_smart_undo_state()
+        for name, value in settings.items():
+            try:
+                getattr(self, name).set(value)
+            except (tk.TclError, AttributeError):
+                pass
+        self._sync_after_smart_apply()
+        self._set_status(f"已应用：{label}", SUCCESS)
+        return True
+
+    def _undo_smart_config(self):
+        snapshot = self._smart_undo_snapshot
+        if not snapshot:
+            return False
+        self._smart_undo_snapshot = None
+        self._update_smart_undo_state()
+        for name, value in snapshot.items():
+            try:
+                getattr(self, name).set(value)
+            except (tk.TclError, AttributeError):
+                pass
+        self._sync_after_smart_apply()
+        self._set_status("已撤销上次智能配置", SUCCESS)
+        return True
+
+    def _apply_smart_preset(self, name):
+        label_map = {
+            "web_ai": "贴给网页 AI（均衡）",
+            "review": "Code Review（仅看改动）",
+            "arch": "架构总览（省 Token）",
+            "full": "完整源码（小项目）",
+            "reset": "恢复默认参数",
+        }
+        presets = {
+            "web_ai": {
+                "var_format": "markdown",
+                "var_simplify": "comments",
+                "var_token_budget": "80000",
+                "var_split_size": "",
+                "var_max_total_size": "",
+                "var_max_files": "0",
+                "var_clipboard_only": False,
+                "var_no_clipboard": False,
+                "var_changed_only": False,
+                "var_include_diff": False,
+                "var_changed_base": "HEAD",
+                "var_include_log": "0",
+            },
+            "review": {
+                "var_format": "markdown",
+                "var_simplify": "comments",
+                "var_token_budget": "80000",
+                "var_split_size": "",
+                "var_clipboard_only": False,
+                "var_no_clipboard": False,
+                "var_changed_only": True,
+                "var_include_diff": True,
+                "var_changed_base": "HEAD",
+                "var_include_log": "5",
+            },
+            "arch": {
+                "var_format": "markdown",
+                "var_simplify": "skeleton",
+                "var_token_budget": "80000",
+                "var_split_size": "",
+                "var_max_total_size": "",
+                "var_max_files": "300",
+                "var_max_depth": "6",
+                "var_clipboard_only": False,
+                "var_no_clipboard": False,
+                "var_changed_only": False,
+                "var_include_diff": False,
+                "var_include_log": "0",
+            },
+            "full": {
+                "var_format": "markdown",
+                "var_simplify": "none",
+                "var_token_budget": "0",
+                "var_split_size": "",
+                "var_max_total_size": "",
+                "var_max_files": "0",
+                "var_max_depth": "0",
+                "var_content_rules": "",
+                "var_clipboard_only": False,
+                "var_no_clipboard": False,
+                "var_changed_only": False,
+                "var_include_diff": False,
+                "var_include_log": "0",
+            },
+        }
+        if name == "reset":
+            desired = dict(self._default_ui_state or {})
+        else:
+            desired = presets.get(name)
+        if desired is None:
+            return
+        label = label_map.get(name, name)
+        self._apply_smart_settings(desired, label)
+
+    def _run_smart_analyze(self):
+        if self._smart_scanning:
+            return
+        raw = self.var_directory.get().strip()
+        if not raw:
+            messagebox.showinfo("智能配置", "请先选择项目目录。", parent=self.root)
+            return
+        root_dir = os.path.abspath(os.path.expanduser(raw))
+        if not os.path.isdir(root_dir):
+            messagebox.showerror(
+                "智能配置", "项目目录不存在：\n" + root_dir, parent=self.root
+            )
+            return
+        self._smart_scanning = True
+        try:
+            self.btn_smart.configure(state="disabled")
+        except tk.TclError:
+            pass
+        self._set_status("智能体检中（仅本地扫描）…", ACCENT)
+        exclude_text = self.var_exclude.get()
+        extensions_text = self.var_extensions.get()
+        use_no_gitignore = bool(self.var_no_gitignore.get())
+        use_no_ai_summaryignore = bool(self.var_no_ai_summaryignore.get())
+
+        def worker():
+            try:
+                result = analyze_project_for_smart_config(
+                    self.core,
+                    root_dir,
+                    exclude_text,
+                    extensions_text,
+                    use_gitignore=not use_no_gitignore,
+                    use_ai_summaryignore=not use_no_ai_summaryignore,
+                )
+                result["error"] = None
+            except Exception as exc:
+                result = {"root_dir": root_dir, "error": str(exc)}
+            try:
+                self.queue.put(("smart", result))
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_smart_analyzed(self, result):
+        self._smart_scanning = False
+        if self.closed:
+            return
+        try:
+            self.btn_smart.configure(state="normal")
+        except tk.TclError:
+            pass
+        if result.get("error"):
+            self._set_status("智能体检失败", DANGER)
+            messagebox.showerror(
+                "智能配置", "分析失败：" + str(result["error"]), parent=self.root
+            )
+            return
+        rec = self._build_smart_recommendation(result)
+        est = int((rec.get("raw") or {}).get("est_tokens") or 0)
+        self._set_status(f"智能体检完成：估算约 {est:,} tokens", MUTED)
+        self._show_smart_recommendation(rec)
+
+    def _smart_display_value(self, value):
+        if isinstance(value, bool):
+            return "开" if value else "关"
+        text = "" if value is None else str(value)
+        if text == "":
+            return "（空）"
+        text = text.replace("\r", " ").replace("\n", " ")
+        return text if len(text) <= 90 else text[:89] + "…"
+
+    def _build_smart_recommendation(self, result):
+        current = self._capture_smart_state()
+        est = int(result.get("est_tokens") or 0)
+        total_bytes = int(result.get("total_bytes") or 0)
+        stack = result.get("stack") or {}
+        stacks = [str(s) for s in (stack.get("stacks") or []) if s]
+        frameworks = [str(s) for s in (stack.get("frameworks") or []) if s]
+        build = stack.get("build") or "unknown"
+        stack_text = "/".join(stacks) if stacks else "未知技术栈"
+        if frameworks:
+            stack_text += " · " + ", ".join(frameworks[:6])
+        if build and build != "unknown":
+            stack_text += f" · {build}"
+        try:
+            size_text = self.core.human_size(total_bytes)
+        except Exception:
+            size_text = f"{total_bytes:,} B"
+
+        notes = []
+        warnings = []
+        desired = {}
+
+        if est < 40_000:
+            desired["var_simplify"] = "none"
+            notes.append(
+                f"估算约 {est:,} tokens（<40k）：体量较小，暂不需要精简；"
+                "也可勾选「仅复制到剪贴板」快速贴给 AI。"
+            )
+        elif est < 120_000:
+            desired["var_simplify"] = "comments"
+            notes.append(
+                f"估算约 {est:,} tokens（40k–120k）：建议用 comments 精简去掉注释，"
+                "保留代码正文。"
+            )
+        else:
+            desired["var_simplify"] = "skeleton"
+            notes.append(
+                f"估算约 {est:,} tokens（>120k）：建议用 skeleton 只保留骨架，"
+                "并收紧最多文件数与目录层级；大仓库可再配合「仅变更文件」。"
+            )
+
+            def tighten(raw, cap):
+                try:
+                    value = int(str(raw).strip() or "0")
+                except ValueError:
+                    value = 0
+                return str(cap) if value <= 0 or value > cap else str(value)
+
+            desired["var_max_files"] = tighten(current.get("var_max_files"), 300)
+            desired["var_max_depth"] = tighten(current.get("var_max_depth"), 6)
+
+        if result.get("has_git"):
+            if not result.get("git_has_commits", True):
+                notes.append("检测到 Git 仓库但尚无提交记录（无 HEAD）：暂不启用仅变更/diff/log。")
+            elif int(result.get("git_changed") or 0) > 0:
+                changed = int(result.get("git_changed") or 0)
+                desired["var_changed_only"] = True
+                desired["var_include_diff"] = True
+                desired["var_include_log"] = "5"
+                notes.append(
+                    f"Git 相对 HEAD 有 {changed:,} 个变更/未跟踪文件："
+                    "建议仅看改动，并附带 diff 与最近 5 条 git log。"
+                )
+            else:
+                notes.append("Git 工作区干净（相对 HEAD 无变更文件）。")
+        else:
+            notes.append("未检测到 Git 仓库：不改动仅变更/diff/log 设置。")
+
+        additions = list(result.get("noise_dirs") or [])
+        additions += list(result.get("lockfiles") or [])
+        noise_present = additions[:]
+        if result.get("suggest_agent_preset"):
+            hits = result.get("agent_hits") or []
+            additions += [f"/{h}/" for h in hits]
+            notes.append(
+                "检测到 AI Agent 配置目录（"
+                + "、".join(hits[:6])
+                + "）：仅建议追加项目内实际存在的条目。"
+            )
+        merged_exclude, added_tokens = _append_unique_exclude_tokens(
+            current.get("var_exclude", ""), additions
+        )
+        if added_tokens:
+            desired["var_exclude"] = merged_exclude
+            noise_added = [t for t in added_tokens if t in noise_present]
+            if noise_added:
+                notes.append(
+                    f"项目内实际存在 {len(noise_added)} 个噪音目录/锁文件："
+                    + "、".join(noise_added[:8])
+                    + ("…" if len(noise_added) > 8 else "")
+                )
+            agent_added = [t for t in added_tokens if t not in noise_present]
+            if agent_added:
+                notes.append(f"追加 {len(agent_added)} 条 Agent 预设排除项。")
+
+        if result.get("has_project_config"):
+            warnings.append(
+                "检测到项目配置 .ai-summary.json：状态已显示在窗口标题，"
+                "应用本建议后界面改动的字段会按优先级覆盖配置同名项；"
+                "可点「配置…」查看最终来源。"
+            )
+        if result.get("truncated"):
+            warnings.append(
+                "采样文件数达到上限，已截断：体积/Token 估算可能偏低，Top 5 仅基于采样结果。"
+            )
+
+        settings = self._diff_smart_settings(desired)
+        rows = [
+            (
+                SMART_FIELD_LABELS.get(key, key),
+                self._smart_display_value(current.get(key)),
+                self._smart_display_value(value),
+            )
+            for key, value in settings.items()
+        ]
+        summary = (
+            f"技术栈：{stack_text} · 候选文本 {size_text} · "
+            f"估算约 {est:,} tokens"
+            + ("（采样已截断）" if result.get("truncated") else "")
+        )
+        return {
+            "root_dir": result.get("root_dir", ""),
+            "summary": summary,
+            "notes": notes,
+            "warnings": warnings,
+            "settings": settings,
+            "rows": rows,
+            "top_files": result.get("top_files") or [],
+            "top_dirs": result.get("top_dirs") or [],
+            "raw": result,
+        }
+
+    def _apply_smart_recommendation(self, rec, close_cb=None):
+        settings = self._diff_smart_settings((rec or {}).get("settings") or {})
+        if settings:
+            self._apply_smart_settings(settings, "智能配置建议")
+        else:
+            self._set_status("智能配置：当前设置已符合建议，无需修改", MUTED)
+        if close_cb is not None:
+            close_cb()
+        else:
+            self._close_smart_dialog()
+
+    def _close_smart_dialog(self):
+        win = getattr(self, "_smart_dialog", None)
+        self._smart_dialog = None
+        self._smart_dialog_apply_btn = None
+        self._smart_dialog_text = None
+        if win is not None:
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+
+    def _show_smart_recommendation(self, rec):
+        self._close_smart_dialog()
+        ui = self.font_ui
+        win = tk.Toplevel(self.root)
+        self._smart_dialog = win
+        win.title("智能配置建议")
+        win.configure(bg=BG)
+        win.transient(self.root)
+        win.minsize(740, 480)
+
+        header = tk.Frame(
+            win,
+            bg=CARD,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            bd=0,
+        )
+        header.pack(fill="x", padx=14, pady=(14, 8))
+        tk.Label(
+            header,
+            text="智能配置建议（纯本地分析，未联网）",
+            bg=CARD,
+            fg=TEXT,
+            font=(ui, 12, "bold"),
+            anchor="w",
+        ).pack(fill="x", padx=14, pady=(12, 4))
+        summary_label = tk.Label(
+            header,
+            text=rec.get("summary", ""),
+            bg=CARD,
+            fg=MUTED,
+            font=(ui, 9),
+            anchor="w",
+            justify="left",
+        )
+        summary_label.pack(fill="x", padx=14, pady=(0, 10))
+        bind_wrap(summary_label, header, pad=28)
+
+        wrap = tk.Frame(win, bg=CARD)
+        wrap.pack(fill="both", expand=True, padx=14, pady=(0, 10))
+        wrap.rowconfigure(0, weight=1)
+        wrap.columnconfigure(0, weight=1)
+        txt = tk.Text(
+            wrap,
+            wrap="word",
+            font=(ui, 9),
+            bg=FIELD_BG,
+            fg=TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=ACCENT,
+            padx=12,
+            pady=10,
+        )
+        txt.grid(row=0, column=0, sticky="nsew")
+        yscroll = ttk.Scrollbar(
+            wrap,
+            orient="vertical",
+            command=txt.yview,
+            style="App.Vertical.TScrollbar",
+        )
+        yscroll.grid(row=0, column=1, sticky="ns")
+        txt.configure(yscrollcommand=yscroll.set)
+        self._smart_dialog_text = txt
+
+        lines = [f"扫描目录：{rec.get('root_dir', '')}", ""]
+        lines.append("将应用的更改（点击「应用配置」后才生效）：")
+        rows = rec.get("rows") or []
+        if rows:
+            for label, old, new in rows:
+                lines.append(f"  {label}: {old} → {new}")
+        else:
+            lines.append("  （当前设置已符合建议，无需修改）")
+        if rec.get("notes"):
+            lines.append("")
+            lines.append("分析说明：")
+            for note in rec["notes"]:
+                lines.append("  • " + note)
+        if rec.get("warnings"):
+            lines.append("")
+            lines.append("注意：")
+            for warning in rec["warnings"]:
+                lines.append("  ! " + warning)
+        top_files = rec.get("top_files") or []
+        if top_files:
+            lines.append("")
+            lines.append("最大文件 Top 5：")
+            for index, (rel, size) in enumerate(top_files, 1):
+                try:
+                    size_text = self.core.human_size(int(size))
+                except Exception:
+                    size_text = f"{size:,} B"
+                lines.append(f"  {index}. {rel} — {size_text}")
+        top_dirs = rec.get("top_dirs") or []
+        if top_dirs:
+            lines.append("")
+            lines.append("最大目录 Top 5（按纳入扩展名的文件合计）：")
+            for index, (name, size) in enumerate(top_dirs, 1):
+                try:
+                    size_text = self.core.human_size(int(size))
+                except Exception:
+                    size_text = f"{size:,} B"
+                lines.append(f"  {index}. {name}/ — {size_text}")
+        txt.insert("1.0", "\n".join(lines))
+        txt.configure(state="disabled")
+
+        btns = tk.Frame(win, bg=BG)
+        btns.pack(fill="x", padx=14, pady=(0, 14))
+
+        def close():
+            if getattr(self, "_smart_dialog", None) is win:
+                self._close_smart_dialog()
+            else:
+                try:
+                    win.destroy()
+                except tk.TclError:
+                    pass
+
+        apply_btn = ttk.Button(
+            btns,
+            text="应用配置" if rows else "无需修改",
+            style="Primary.TButton",
+            command=lambda: self._apply_smart_recommendation(rec, close_cb=close),
+            state=("normal" if rows else "disabled"),
+        )
+        apply_btn.pack(side="right", padx=(8, 0))
+        ttk.Button(
+            btns, text="取消", style="Soft.TButton", command=close
+        ).pack(side="right")
+        self._smart_dialog_apply_btn = apply_btn
+        win.protocol("WM_DELETE_WINDOW", close)
+        win.bind("<Escape>", lambda _e: close())
+        win.update_idletasks()
+        width = min(900, max(740, self.root.winfo_width() - 120))
+        height = min(680, max(480, self.root.winfo_height() - 120))
+        x = max(0, self.root.winfo_rootx() + (self.root.winfo_width() - width) // 2)
+        y = max(0, self.root.winfo_rooty() + (self.root.winfo_height() - height) // 2)
+        win.geometry(f"{width}x{height}+{x}+{y}")
+        return win
 
     def _show_effective_config(self):
         try:
@@ -2060,7 +3112,7 @@ class SummaryGUI:
             info_lines.append(
                 "解析提示：" + state["notices"].replace("\n", " | ")
             )
-        tk.Label(
+        info_lbl = tk.Label(
             header,
             text="\n".join(info_lines),
             bg=CARD,
@@ -2068,7 +3120,9 @@ class SummaryGUI:
             font=(ui, 9),
             anchor="w",
             justify="left",
-        ).pack(fill="x", padx=14, pady=(2, 10))
+        )
+        info_lbl.pack(fill="x", padx=14, pady=(2, 10))
+        bind_wrap(info_lbl, header, pad=28)
 
         overridden = state.get("overridden_fields") or []
         if overridden:
@@ -2095,9 +3149,13 @@ class SummaryGUI:
             font=(self.font_mono, 9),
             bg=FIELD_BG,
             fg=TEXT,
-            relief="solid",
-            borderwidth=1,
-            highlightthickness=0,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=ACCENT,
+            padx=10,
+            pady=8,
         )
         txt.grid(row=0, column=0, sticky="nsew")
         yscroll = ttk.Scrollbar(
@@ -2117,6 +3175,33 @@ class SummaryGUI:
         txt.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
         txt.insert("1.0", text)
         txt.configure(state="disabled")
+
+        def close_cfg():
+            if self._effective_config_window is win:
+                self._effective_config_window = None
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+
+        def copy_cfg():
+            try:
+                win.clipboard_clear()
+                win.clipboard_append(text)
+                win.update_idletasks()
+            except tk.TclError:
+                pass
+
+        btns = tk.Frame(win, bg=BG)
+        btns.pack(fill="x", padx=14, pady=(0, 14))
+        ttk.Button(btns, text="关闭", style="Primary.TButton", command=close_cfg).pack(
+            side="right", padx=(8, 0)
+        )
+        ttk.Button(btns, text="复制配置", style="Soft.TButton", command=copy_cfg).pack(
+            side="right"
+        )
+        win.protocol("WM_DELETE_WINDOW", close_cfg)
+        win.bind("<Escape>", lambda _e: close_cfg())
 
         win.update_idletasks()
         width = min(1040, max(760, self.root.winfo_width() - 80))
@@ -2155,6 +3240,7 @@ class SummaryGUI:
             self._set_preview_controls_enabled(False)
             self.btn_preview_refresh.configure(state="normal")
             self._refresh_config_hint()
+            self._update_tab_titles()
             return
 
         self._update_config_hint(params)
@@ -2170,6 +3256,7 @@ class SummaryGUI:
         self.preview_summary_label.configure(fg=MUTED)
         self._set_preview_placeholder("正在扫描…")
         self._set_preview_controls_enabled(False)
+        self._update_tab_titles()
 
         worker = threading.Thread(
             target=self._preview_worker, args=(generation, params), daemon=True
@@ -2231,6 +3318,7 @@ class SummaryGUI:
             return
         self._preview_scanning = False
         self.btn_preview_refresh.configure(state="normal")
+        self._update_tab_titles()
         if payload.get("error"):
             self._preview_data = None
             self._preview_stale_during_scan = False
@@ -2309,10 +3397,14 @@ class SummaryGUI:
             self._create_preview_popup()
         elif self._preview_popup is not None:
             self._populate_preview_popup()
+        self._update_tab_titles()
 
     def _populate_preview_tree(self):
         tree = self.preview_tree
         tree.delete(*tree.get_children(""))
+        self._preview_tree_nodes = {}
+        self._preview_loaded_dirs = set()
+        self._preview_render_ctx = None
         data = self._preview_data
         if not data:
             return
@@ -2356,38 +3448,24 @@ class SummaryGUI:
                 child_total, child_inc = count_subtree(child)
                 total += child_total
                 inc += child_inc
+            node["_total"] = total
+            node["_inc"] = inc
             return total, inc
 
-        def insert_children(node, parent_iid, rel_prefix):
-            for name in sorted(node["dirs"], key=str.lower):
-                child = node["dirs"][name]
-                child_rel = f"{rel_prefix}/{name}" if rel_prefix else name
-                iid = "d:" + child_rel
-                total, inc = count_subtree(child)
-                if only_included:
-                    status = f"{inc} 个文件"
-                else:
-                    status = f"{inc} 纳入 / {total} 可见"
-                tree.insert(
-                    parent_iid, "end", iid=iid, text=name + "/",
-                    values=(status,), open=False, tags=("folder",),
-                )
-                insert_children(child, iid, child_rel)
-            for name, key in sorted(node["files"], key=lambda item: item[0].lower()):
-                if key in skipped_reasons:
-                    status, tag = skipped_reasons[key], "skipped"
-                elif key in included_set:
-                    if key in placeholders:
-                        status, tag = "占位符（内容规则）", "skipped"
-                    else:
-                        status, tag = "纳入", "included"
-                else:
-                    status, tag = "不纳入", "other"
-                rel_path = f"{rel_prefix}/{name}" if rel_prefix else name
-                iid = "f:" + rel_path
-                tree.insert(parent_iid, "end", iid=iid, text=name, values=(status,), tags=(tag,))
+        def register_nodes(node, rel):
+            self._preview_tree_nodes[rel] = node
+            for name, child in node["dirs"].items():
+                child_rel = f"{rel}/{name}" if rel else name
+                register_nodes(child, child_rel)
 
+        self._preview_render_ctx = {
+            "included_set": included_set,
+            "skipped_reasons": skipped_reasons,
+            "placeholders": placeholders,
+            "only_included": only_included,
+        }
         total_files, total_included = count_subtree(root_node)
+        register_nodes(root_node, "")
         if only_included:
             root_status = f"{total_included} 个文件"
         else:
@@ -2397,7 +3475,7 @@ class SummaryGUI:
             "", "end", iid="root", text=root_name + "/",
             values=(root_status,), open=True, tags=("folder",),
         )
-        insert_children(root_node, "root", "")
+        self._load_preview_dir("")
         if not tree.get_children("root"):
             tree.insert(
                 "root", "end", iid="f:__empty__", text="（没有可显示的文件）",
@@ -2405,28 +3483,145 @@ class SummaryGUI:
             )
         self._expand_to_depth(2)
 
+    def _load_preview_dir(self, rel):
+        """按需把目录节点的直接子项插入树；占位行只用于保留展开箭头。"""
+        if rel in self._preview_loaded_dirs:
+            return
+        tree = self.preview_tree
+        node = self._preview_tree_nodes.get(rel)
+        if node is None:
+            return
+        parent_iid = "root" if rel == "" else "d:" + rel
+        if not tree.exists(parent_iid):
+            return
+        placeholder = "p:" + rel
+        if tree.exists(placeholder):
+            try:
+                tree.delete(placeholder)
+            except tk.TclError:
+                pass
+        ctx = self._preview_render_ctx or {}
+        included_set = ctx.get("included_set") or set()
+        skipped_reasons = ctx.get("skipped_reasons") or {}
+        placeholders = ctx.get("placeholders") or {}
+        only_included = bool(ctx.get("only_included"))
+        row_index = 0
+
+        def zebra(*tags):
+            nonlocal row_index
+            result = tuple(tags)
+            if row_index % 2:
+                result = result + ("row_alt",)
+            row_index += 1
+            return result
+
+        for name in sorted(node["dirs"], key=str.lower):
+            child = node["dirs"][name]
+            child_rel = f"{rel}/{name}" if rel else name
+            if only_included:
+                status = f"{child.get('_inc', 0)} 个文件"
+            else:
+                status = (
+                    f"{child.get('_inc', 0)} 纳入 / "
+                    f"{child.get('_total', 0)} 可见"
+                )
+            tree.insert(
+                parent_iid, "end", iid="d:" + child_rel,
+                text=name + "/", values=(status,), open=False, tags=zebra("folder"),
+            )
+            if child["dirs"] or child["files"]:
+                tree.insert(
+                    "d:" + child_rel, "end", iid="p:" + child_rel,
+                    text="", values=("",), tags=("placeholder",),
+                )
+        for name, key in sorted(node["files"], key=lambda item: item[0].lower()):
+            if key in skipped_reasons:
+                status, tag = skipped_reasons[key], "skipped"
+            elif key in included_set:
+                if key in placeholders:
+                    status, tag = "占位符（内容规则）", "skipped"
+                else:
+                    status, tag = "纳入", "included"
+            else:
+                status, tag = "不纳入", "other"
+            rel_path = f"{rel}/{name}" if rel else name
+            tree.insert(
+                parent_iid, "end", iid="f:" + rel_path, text=name,
+                values=(status,), tags=zebra(tag),
+            )
+        self._preview_loaded_dirs.add(rel)
+
+    def _preview_rel_from_iid(self, iid):
+        if iid == "root":
+            return ""
+        if iid and iid.startswith("d:"):
+            return iid[2:]
+        return None
+
+    def _preview_has_children(self, rel):
+        node = self._preview_tree_nodes.get(rel)
+        return bool(node and (node["dirs"] or node["files"]))
+
+    def _on_preview_tree_open(self, _event=None):
+        iid = self.preview_tree.focus()
+        rel = self._preview_rel_from_iid(iid)
+        if rel is not None:
+            self._load_preview_dir(rel)
+
+    def _on_preview_tree_click(self, event):
+        tree = self.preview_tree
+        region = tree.identify_region(event.x, event.y)
+        if region != "indicator":
+            return None
+        iid = tree.identify_row(event.y)
+        rel = self._preview_rel_from_iid(iid)
+        if rel is None or not self._preview_has_children(rel):
+            return None
+        try:
+            opened = bool(tree.item(iid, "open"))
+            if not opened:
+                self._load_preview_dir(rel)
+            tree.item(iid, open=not opened)
+        except tk.TclError:
+            return None
+        return "break"
+
     def _expand_to_depth(self, levels):
         """展开指定层数：0=全部折叠，1=只展开根，2=根 + 第一层目录，9999=全部展开。"""
         tree = self.preview_tree
-        stack = [(iid, 0) for iid in tree.get_children("")]
+        stack = []
+        for iid in tree.get_children(""):
+            rel = self._preview_rel_from_iid(iid)
+            if rel is not None:
+                stack.append((iid, rel, 0))
         while stack:
-            iid, depth = stack.pop()
-            children = tree.get_children(iid)
-            if not children:
+            iid, rel, depth = stack.pop()
+            if not self._preview_has_children(rel):
                 continue
-            tree.item(iid, open=depth < levels)
-            for child in children:
-                stack.append((child, depth + 1))
+            should_open = depth < levels
+            if should_open:
+                self._load_preview_dir(rel)
+            try:
+                tree.item(iid, open=should_open)
+            except tk.TclError:
+                continue
+            for child in tree.get_children(iid):
+                if child.startswith("d:"):
+                    stack.append((child, child[2:], depth + 1))
 
     def _on_preview_double_click(self, event):
-        iid = self.preview_tree.identify_row(event.y)
+        tree = self.preview_tree
+        iid = tree.identify_row(event.y)
         if not iid:
             return None
-        if self.preview_tree.get_children(iid):
-            opened = bool(self.preview_tree.item(iid, "open"))
-            self.preview_tree.item(iid, open=not opened)
-            return "break"
-        return None
+        rel = self._preview_rel_from_iid(iid)
+        if rel is None or not self._preview_has_children(rel):
+            return None
+        opened = bool(tree.item(iid, "open"))
+        if not opened:
+            self._load_preview_dir(rel)
+        tree.item(iid, open=not opened)
+        return "break"
 
     def _on_preview_filter_toggle(self):
         if self._preview_data is not None:
@@ -2494,18 +3689,24 @@ class SummaryGUI:
             anchor="w",
         ).pack(fill="x", padx=14, pady=(4, 0))
 
-        toolbar = tk.Frame(win, bg=CARD)
+        toolbar = tk.Frame(
+            win,
+            bg=CARD,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            bd=0,
+        )
         toolbar.pack(fill="x", padx=14, pady=(0, 8))
         tk.Label(
             toolbar, text="筛选路径", bg=CARD, fg=MUTED, font=(ui, 8)
-        ).pack(side="left", padx=(0, 6))
+        ).pack(side="left", padx=(8, 6), pady=6)
         self._preview_popup_filter = tk.StringVar()
         filter_entry = ttk.Entry(
             toolbar, textvariable=self._preview_popup_filter, width=26
         )
         filter_entry.pack(side="left", padx=(0, 10))
         self._preview_popup_filter.trace_add(
-            "write", lambda *_args: self._populate_preview_popup()
+            "write", self._on_preview_popup_filter_changed
         )
 
         ttk.Button(
@@ -2537,9 +3738,15 @@ class SummaryGUI:
             text="关闭",
             style="Tool.TButton",
             command=self._close_preview_popup,
-        ).pack(side="right")
+        ).pack(side="right", padx=(0, 8), pady=6)
 
-        wrap = tk.Frame(win, bg=CARD)
+        wrap = tk.Frame(
+            win,
+            bg=CARD,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            bd=0,
+        )
         wrap.pack(fill="both", expand=True, padx=14, pady=(0, 8))
         wrap.rowconfigure(0, weight=1)
         wrap.columnconfigure(0, weight=1)
@@ -2555,7 +3762,7 @@ class SummaryGUI:
         tree.heading("status", text="排除状态", anchor="w")
         tree.heading("info", text="说明", anchor="w")
         tree.column("#0", width=720, minwidth=280, stretch=True)
-        tree.column("status", width=120, minwidth=90, stretch=False, anchor="w")
+        tree.column("status", width=170, minwidth=110, stretch=False, anchor="w")
         tree.column("info", width=220, minwidth=140, stretch=False, anchor="w")
         tree.grid(row=0, column=0, sticky="nsew")
         yscroll = ttk.Scrollbar(
@@ -2580,12 +3787,14 @@ class SummaryGUI:
         tree.tag_configure("excluded", foreground=ACCENT)
         tree.tag_configure("blocked", foreground=MUTED)
         tree.tag_configure("partial", foreground=WARN)
+        tree.tag_configure("row_alt", background=ROW_ALT)
         tree.bind("<Button-1>", self._on_preview_popup_click)
         tree.bind("<space>", self._on_preview_popup_space)
+        tree.bind("<<TreeviewOpen>>", self._on_preview_popup_open)
 
         self._preview_popup_hint = tk.Label(
             win,
-            text="单击目录/文件切换排除；勾选会即时写回「排除项」。双击展开请用目录箭头或上方按钮。",
+            text="单击目录/文件切换排除；勾选会即时写回「排除项」。展开/折叠请点击左侧箭头，或使用上方按钮。",
             bg=BG,
             fg=MUTED,
             font=(ui, 8),
@@ -2593,6 +3802,7 @@ class SummaryGUI:
             justify="left",
         )
         self._preview_popup_hint.pack(fill="x", padx=16, pady=(0, 12))
+        bind_wrap(self._preview_popup_hint, win, pad=32)
         win.protocol("WM_DELETE_WINDOW", self._close_preview_popup)
 
         win.update_idletasks()
@@ -2606,15 +3816,47 @@ class SummaryGUI:
         self._populate_preview_popup()
 
     def _close_preview_popup(self):
+        self._cancel_popup_filter()
         self._preview_popup_pending = False
         win = self._preview_popup
         self._preview_popup = None
         self._preview_popup_tree = None
+        self._preview_popup_nodes = {}
+        self._preview_popup_loaded_dirs = set()
+        self._preview_popup_render_ctx = None
+        self._popup_saved_open = set()
+        self._popup_saved_closed = set()
+        self._popup_last_filter_active = False
         if win is not None:
             try:
                 win.destroy()
             except tk.TclError:
                 pass
+
+    def _cancel_popup_filter(self):
+        if self._popup_filter_after_id is not None:
+            try:
+                self.root.after_cancel(self._popup_filter_after_id)
+            except tk.TclError:
+                pass
+            self._popup_filter_after_id = None
+
+    def _on_preview_popup_filter_changed(self, *_):
+        if self.closed:
+            return
+        self._cancel_popup_filter()
+        try:
+            self._popup_filter_after_id = self.root.after(
+                180, self._run_preview_popup_filter
+            )
+        except tk.TclError:
+            self._popup_filter_after_id = None
+
+    def _run_preview_popup_filter(self):
+        self._popup_filter_after_id = None
+        if self.closed or self._preview_popup is None or self._preview_popup_tree is None:
+            return
+        self._populate_preview_popup()
 
     def _refresh_preview_popup(self):
         if self._preview_popup is not None:
@@ -2643,13 +3885,22 @@ class SummaryGUI:
         selected_dirs = set()
         selected_files = set()
         managed = set()
+        def lookup_token(rel, is_dir):
+            base = rel.strip("/") + ("/" if is_dir else "")
+            normalized = self._normalize_exclude_token(base)
+            for key in (normalized, "/" + normalized):
+                token = by_norm.get(key)
+                if token is not None:
+                    return token
+            return None
+
         for rel in visible_dirs | self._popup_selected_dirs:
-            token = by_norm.get(self._normalize_exclude_token(rel + "/"))
+            token = lookup_token(rel, True)
             if token is not None:
                 selected_dirs.add(rel)
                 managed.add(token)
         for rel in visible_files | self._popup_selected_files:
-            token = by_norm.get(self._normalize_exclude_token(rel))
+            token = lookup_token(rel, False)
             if token is not None:
                 selected_files.add(rel)
                 managed.add(token)
@@ -2685,16 +3936,6 @@ class SummaryGUI:
             return dirs, files
         shown_dirs = set()
         shown_files = set()
-        for rel in dirs:
-            if filter_text in rel.casefold():
-                prefix = rel + "/"
-                shown_dirs.add(rel)
-                shown_dirs.update(
-                    item for item in dirs if item.startswith(prefix)
-                )
-                shown_files.update(
-                    item for item in files if item.startswith(prefix)
-                )
         for rel in files:
             if filter_text not in rel.casefold():
                 continue
@@ -2704,38 +3945,61 @@ class SummaryGUI:
                 shown_dirs.add("/".join(parts[:index]))
         return shown_dirs, shown_files
 
-    def _popup_current_open_dirs(self):
+    def _popup_current_open_state(self):
+        """返回弹窗树里当前展开/折叠的目录集合，用于跨刷新保留手动折叠状态。"""
         tree = self._preview_popup_tree
         if tree is None:
-            return set()
+            return set(), set()
         opened = set()
+        closed = set()
         try:
             stack = list(tree.get_children(""))
             while stack:
                 iid = stack.pop()
                 if not iid.startswith("d:"):
+                    stack.extend(tree.get_children(iid))
                     continue
                 try:
                     if bool(tree.item(iid, "open")):
                         opened.add(iid[2:])
+                    else:
+                        closed.add(iid[2:])
                     stack.extend(tree.get_children(iid))
                 except tk.TclError:
                     continue
         except tk.TclError:
             pass
-        return opened
+        return opened, closed
 
     def _populate_preview_popup(self):
         tree = self._preview_popup_tree
         if tree is None:
             return
-        open_before = self._popup_current_open_dirs()
+        filter_text = ""
+        if self._preview_popup_filter is not None:
+            try:
+                filter_text = self._preview_popup_filter.get().strip().casefold()
+            except tk.TclError:
+                filter_text = ""
+        filter_active = bool(filter_text)
+        opened_now, closed_now = self._popup_current_open_state()
+        if not self._popup_last_filter_active:
+            self._popup_saved_open = (self._popup_saved_open - closed_now) | opened_now
+            self._popup_saved_closed = (
+                self._popup_saved_closed - opened_now
+            ) | closed_now
+        self._popup_last_filter_active = filter_active
+        open_before = set(self._popup_saved_open)
+        closed_before = set(self._popup_saved_closed)
         try:
             old_yview = tree.yview()
             old_focus = tree.focus()
             tree.delete(*tree.get_children(""))
         except tk.TclError:
             return
+        self._preview_popup_nodes = {}
+        self._preview_popup_loaded_dirs = set()
+        self._preview_popup_render_ctx = None
         data = self._preview_data
         if not data:
             self._set_preview_popup_summary("没有可显示的文件结构，请先刷新预览。")
@@ -2750,12 +4014,6 @@ class SummaryGUI:
             }
         placeholders = data.get("placeholders") or {}
         shown_dirs, shown_files = self._popup_visible_rels()
-        filter_text = ""
-        if self._preview_popup_filter is not None:
-            try:
-                filter_text = self._preview_popup_filter.get().strip().casefold()
-            except tk.TclError:
-                filter_text = ""
         filter_active = bool(filter_text)
 
         nodes = {"dirs": {}, "files": []}
@@ -2827,88 +4085,59 @@ class SummaryGUI:
                 }
             )
 
-        def dir_counts(node):
+        def count_node(node):
             total_files = len(node["files"])
             total_dirs = len(node["dirs"])
             for child in node["dirs"].values():
-                child_files, child_dirs = dir_counts(child)
+                child_files, child_dirs = count_node(child)
                 total_files += child_files
                 total_dirs += child_dirs
+            node["_files_count"] = total_files
+            node["_dirs_count"] = total_dirs
             return total_files, total_dirs
 
-        def dir_state(rel):
-            if self._popup_ancestor_selected(rel):
-                return "blocked"
-            if rel in self._popup_selected_dirs:
-                return "excluded"
-            prefix = rel + "/"
-            if any(item.startswith(prefix) for item in self._popup_selected_dirs):
-                return "partial"
-            if any(item.startswith(prefix) for item in self._popup_selected_files):
-                return "partial"
-            return "normal"
+        def register_nodes(node, rel):
+            self._preview_popup_nodes[rel] = node
+            for name, child in node["dirs"].items():
+                child_rel = f"{rel}/{name}" if rel else name
+                register_nodes(child, child_rel)
 
-        def insert_children(node, parent_iid, rel_prefix, depth):
-            for name in sorted(node["dirs"], key=str.casefold):
-                child = node["dirs"][name]
-                rel = f"{rel_prefix}/{name}" if rel_prefix else name
-                files_count, dirs_count = dir_counts(child)
-                state = dir_state(rel)
-                if state == "excluded":
-                    prefix, status, tag = "☑ ", "已排除", "excluded"
-                elif state == "blocked":
-                    prefix, status, tag = "☑ ", "随上级排除", "blocked"
-                elif state == "partial":
-                    prefix, status, tag = "⊟ ", "部分排除", "partial"
-                else:
-                    prefix, status, tag = "☐ ", "未排除", "normal"
-                iid = "d:" + rel
-                tree.insert(
-                    parent_iid,
-                    "end",
-                    iid=iid,
-                    text=prefix + name + "/",
-                    values=(status, f"{files_count:,} 文件 · {dirs_count:,} 子目录"),
-                    open=bool(filter_active) or rel in open_before or depth < 2,
-                    tags=("folder", tag),
-                )
-                insert_children(child, iid, rel, depth + 1)
-            for item in sorted(node["files"], key=lambda value: value["name"].casefold()):
-                rel = item["rel"]
-                state = (
-                    "blocked"
-                    if self._popup_ancestor_selected(rel)
-                    else "excluded"
-                    if rel in self._popup_selected_files
-                    else "normal"
-                )
-                key = os.path.normcase(item["abs"])
-                if state == "excluded":
-                    prefix, status, tag = "☑ ", "已排除", "excluded"
-                elif state == "blocked":
-                    prefix, status, tag = "☑ ", "随上级排除", "blocked"
-                else:
-                    prefix, status, tag = "☐ ", "未排除", "normal"
-                if key in skipped_reasons:
-                    info = "跳过 · " + skipped_reasons[key]
-                elif key in included_set:
-                    if key in placeholders:
-                        info = "占位符 · 不写正文"
-                    else:
-                        info = "文件 · 纳入正文"
-                else:
-                    info = "文件 · 不纳入正文"
-                tree.insert(
-                    parent_iid,
-                    "end",
-                    iid="f:" + rel,
-                    text=prefix + item["name"],
-                    values=(status, info),
-                    tags=(tag,),
-                )
+        total_files, total_dirs = count_node(nodes)
+        register_nodes(nodes, "")
+        partial_dirs = set()
+        for rel in self._popup_selected_dirs:
+            parent = rel.rsplit("/", 1)[0] if "/" in rel else ""
+            while parent:
+                partial_dirs.add(parent)
+                parent = parent.rsplit("/", 1)[0] if "/" in parent else ""
+        for rel in self._popup_selected_files:
+            parent = rel.rsplit("/", 1)[0] if "/" in rel else ""
+            while parent:
+                partial_dirs.add(parent)
+                parent = parent.rsplit("/", 1)[0] if "/" in parent else ""
+        dir_states = {}
+        for rel in self._preview_popup_nodes:
+            if not rel:
+                continue
+            if self._popup_ancestor_selected(rel):
+                dir_states[rel] = "blocked"
+            elif rel in self._popup_selected_dirs:
+                dir_states[rel] = "excluded"
+            elif rel in partial_dirs:
+                dir_states[rel] = "partial"
+            else:
+                dir_states[rel] = "normal"
+        self._preview_popup_render_ctx = {
+            "included_set": included_set,
+            "skipped_reasons": skipped_reasons,
+            "placeholders": placeholders,
+            "filter_active": filter_active,
+            "open_before": open_before,
+            "closed_before": closed_before,
+            "dir_states": dir_states,
+        }
 
         root_name = os.path.basename(os.path.normpath(root_dir)) or root_dir
-        total_files, total_dirs = dir_counts(nodes)
         root_status = f"{len(included_set):,} 纳入 / {total_files:,} 可见"
         root_info = (
             f"已勾选 {len(self._popup_selected_dirs):,} 目录 + "
@@ -2923,7 +4152,7 @@ class SummaryGUI:
             open=True,
             tags=("folder",),
         )
-        insert_children(nodes, "__popup_root__", "", 0)
+        self._load_preview_popup_dir("")
         if not tree.get_children("__popup_root__"):
             tree.insert(
                 "__popup_root__",
@@ -2949,6 +4178,132 @@ class SummaryGUI:
         except tk.TclError:
             pass
 
+    def _load_preview_popup_dir(self, rel):
+        """按需把放大窗口中的目录节点子项插入树，保留原展开状态。"""
+        if rel in self._preview_popup_loaded_dirs:
+            return
+        tree = self._preview_popup_tree
+        node = self._preview_popup_nodes.get(rel)
+        if tree is None or node is None:
+            return
+        parent_iid = "__popup_root__" if rel == "" else "d:" + rel
+        if not tree.exists(parent_iid):
+            return
+        placeholder = "p:" + rel
+        if tree.exists(placeholder):
+            try:
+                tree.delete(placeholder)
+            except tk.TclError:
+                pass
+        ctx = self._preview_popup_render_ctx or {}
+        included_set = ctx.get("included_set") or set()
+        skipped_reasons = ctx.get("skipped_reasons") or {}
+        placeholders = ctx.get("placeholders") or {}
+        filter_active = bool(ctx.get("filter_active"))
+        open_before = ctx.get("open_before") or set()
+        closed_before = ctx.get("closed_before") or set()
+        dir_states = ctx.get("dir_states") or {}
+        row_index = 0
+
+        def zebra(*tags):
+            nonlocal row_index
+            result = tuple(tags)
+            if row_index % 2:
+                result = result + ("row_alt",)
+            row_index += 1
+            return result
+
+        for name in sorted(node["dirs"], key=str.casefold):
+            child = node["dirs"][name]
+            child_rel = f"{rel}/{name}" if rel else name
+            state = dir_states.get(child_rel, "normal")
+            if state == "excluded":
+                prefix, status, tag = "☑ ", "已排除", "excluded"
+            elif state == "blocked":
+                prefix, status, tag = "☑ ", "随上级排除", "blocked"
+            elif state == "partial":
+                prefix, status, tag = "⊟ ", "部分排除", "partial"
+            else:
+                prefix, status, tag = "☐ ", "未排除", "normal"
+            depth = child_rel.count("/")
+            if filter_active:
+                want_open = True
+            elif child_rel in closed_before:
+                want_open = False
+            else:
+                want_open = child_rel in open_before or depth < 2
+            iid = "d:" + child_rel
+            tree.insert(
+                parent_iid,
+                "end",
+                iid=iid,
+                text=prefix + name + "/",
+                values=(
+                    status,
+                    f"{child.get('_files_count', 0):,} 文件 · "
+                    f"{child.get('_dirs_count', 0):,} 子目录",
+                ),
+                open=want_open,
+                tags=zebra("folder", tag),
+            )
+            if child["dirs"] or child["files"]:
+                if want_open:
+                    self._load_preview_popup_dir(child_rel)
+                else:
+                    tree.insert(
+                        iid, "end", iid="p:" + child_rel,
+                        text="", values=("", ""), tags=zebra("other"),
+                    )
+        for item in sorted(node["files"], key=lambda value: value["name"].casefold()):
+            rel_path = item["rel"]
+            state = (
+                "blocked"
+                if self._popup_ancestor_selected(rel_path)
+                else "excluded"
+                if rel_path in self._popup_selected_files
+                else "normal"
+            )
+            key = os.path.normcase(item["abs"])
+            if state == "excluded":
+                prefix, status, tag = "☑ ", "已排除", "excluded"
+            elif state == "blocked":
+                prefix, status, tag = "☑ ", "随上级排除", "blocked"
+            else:
+                prefix, status, tag = "☐ ", "未排除", "normal"
+            if key in skipped_reasons:
+                info = "跳过 · " + skipped_reasons[key]
+            elif key in included_set:
+                if key in placeholders:
+                    info = "占位符 · 不写正文"
+                else:
+                    info = "文件 · 纳入正文"
+            else:
+                info = "文件 · 不纳入正文"
+            tree.insert(
+                parent_iid,
+                "end",
+                iid="f:" + rel_path,
+                text=prefix + item["name"],
+                values=(status, info),
+                tags=zebra(tag),
+            )
+        self._preview_popup_loaded_dirs.add(rel)
+
+    def _preview_popup_rel_from_iid(self, iid):
+        if iid == "__popup_root__":
+            return ""
+        if iid and iid.startswith("d:"):
+            return iid[2:]
+        return None
+
+    def _on_preview_popup_open(self, _event=None):
+        tree = self._preview_popup_tree
+        if tree is None:
+            return
+        rel = self._preview_popup_rel_from_iid(tree.focus())
+        if rel is not None:
+            self._load_preview_popup_dir(rel)
+
     def _set_preview_popup_summary(self, text):
         if self._preview_popup_summary is not None:
             try:
@@ -2960,7 +4315,32 @@ class SummaryGUI:
         tree = self._preview_popup_tree
         if tree is None:
             return
+        all_rels = {rel for rel in self._preview_popup_nodes if rel}
+        if opened:
+            self._popup_saved_closed.clear()
+            self._popup_saved_open |= all_rels
+        else:
+            self._popup_saved_open.clear()
+            self._popup_saved_closed |= all_rels
         try:
+            if opened and self._preview_popup_nodes:
+                stack = [("__popup_root__", "")]
+                while stack:
+                    iid, rel = stack.pop()
+                    if not tree.exists(iid):
+                        continue
+                    node = self._preview_popup_nodes.get(rel)
+                    has_children = bool(node and (node["dirs"] or node["files"]))
+                    if has_children:
+                        self._load_preview_popup_dir(rel)
+                        try:
+                            tree.item(iid, open=True)
+                        except tk.TclError:
+                            pass
+                        for child in tree.get_children(iid):
+                            if child.startswith("d:"):
+                                stack.append((child, child[2:]))
+                return
             stack = list(tree.get_children(""))
             while stack:
                 iid = stack.pop()
@@ -2976,8 +4356,24 @@ class SummaryGUI:
         if tree is None:
             return None
         region = tree.identify_region(event.x, event.y)
-        if region in ("heading", "separator", "indicator"):
+        if region in ("heading", "separator"):
             return None
+        if region == "indicator":
+            iid = tree.identify_row(event.y)
+            rel = self._preview_popup_rel_from_iid(iid)
+            if rel is None:
+                return None
+            node = self._preview_popup_nodes.get(rel)
+            if not node or not (node["dirs"] or node["files"]):
+                return None
+            try:
+                opened = bool(tree.item(iid, "open"))
+                if not opened:
+                    self._load_preview_popup_dir(rel)
+                tree.item(iid, open=not opened)
+            except tk.TclError:
+                return None
+            return "break"
         iid = tree.identify_row(event.y)
         if not iid or iid == "__popup_root__" or iid.startswith("__popup_"):
             return None
@@ -3044,16 +4440,7 @@ class SummaryGUI:
 
     @staticmethod
     def _normalize_exclude_token(token):
-        value = str(token or "").replace("\\", "/").strip()
-        while value.startswith("./"):
-            value = value[2:]
-        # 尾部 "/" 是目录规则的标志：raw "build" 与 "build/" 归一后必须不同，
-        # 否则"取消一个同名文件排除"会把目录规则一起顶掉（反之亦然）。
-        is_dir = value.endswith("/")
-        value = value.lstrip("/").rstrip("/")
-        if not value:
-            return ""
-        return value.casefold() + ("/" if is_dir else "")
+        return _norm_exclude_key(token)
 
     def _apply_preview_popup_selection(self):
         selected = set(self._popup_selected_dirs)
@@ -3061,6 +4448,12 @@ class SummaryGUI:
             self.core, self.var_exclude.get()
         )
         existing_unanchored = unanchored_dir_rules(
+            self.core, self.var_exclude.get()
+        )
+        existing_root_files = root_anchored_file_rules(
+            self.core, self.var_exclude.get()
+        )
+        existing_unanchored_files = unanchored_file_rules(
             self.core, self.var_exclude.get()
         )
         minimal_dirs = []
@@ -3073,9 +4466,14 @@ class SummaryGUI:
             )
             if token:
                 minimal_dirs.append(token)
-        new_tokens = minimal_dirs + sorted(
-            self._popup_selected_files, key=str.casefold
-        )
+        minimal_files = []
+        for rel in sorted(self._popup_selected_files, key=str.casefold):
+            token = format_file_exclude_token(
+                self.core, rel, existing_root_files, existing_unanchored_files
+            )
+            if token:
+                minimal_files.append(token)
+        new_tokens = minimal_dirs + minimal_files
         current_tokens = split_exclude_tokens(self.var_exclude.get())
         base_tokens = [
             token
@@ -3116,6 +4514,28 @@ class SummaryGUI:
     # ------------------------------------------------------------------
     # 选项联动 / 默认值
     # ------------------------------------------------------------------
+    def _on_section_toggled(self, section, expanded):
+        # 小屏/高分屏下避免同时展开两个分区把预览区或底部操作栏挤出窗口
+        if not expanded or self.closed:
+            return
+        try:
+            if self.root.winfo_height() >= 700:
+                return
+        except tk.TclError:
+            return
+        other = (
+            self.options_section
+            if section is self.scan_section
+            else self.scan_section
+        )
+        other.collapse()
+
+    def _on_f5_refresh(self, _event=None):
+        if self._exclude_tab_is_active():
+            self._refresh_exclude_tree()
+        else:
+            self._refresh_preview(select_tab=False)
+
     def _on_clipboard_only_toggle(self):
         only = bool(self.var_clipboard_only.get())
         if only:
@@ -3124,19 +4544,86 @@ class SummaryGUI:
             self.chk_no_clipboard.configure(state="disabled")
             self.entry_output.configure(state="disabled")
             self.btn_output_browse.configure(state="disabled")
-        else:
+        if not self.var_clipboard_only.get():
             self.chk_no_clipboard.configure(state="normal")
             self.entry_output.configure(state="normal")
             self.btn_output_browse.configure(state="normal")
             self.var_no_clipboard.set(self._no_clipboard_before_only)
+        self._sync_clipboard_controls()
+
+    def _sync_clipboard_controls(self):
+        only = bool(self.var_clipboard_only.get())
+        try:
+            if only:
+                self.chk_no_clipboard.configure(state="disabled")
+                self.entry_output.configure(state="disabled")
+                self.btn_output_browse.configure(state="disabled")
+            else:
+                self.chk_no_clipboard.configure(state="normal")
+                self.entry_output.configure(state="normal")
+                self.btn_output_browse.configure(state="normal")
+        except tk.TclError:
+            pass
+
+    def _on_secret_scan_toggle(self):
+        enabled = bool(self.var_secret_scan.get())
+        try:
+            self.cb_secret_action.configure(
+                state="readonly" if enabled else "disabled"
+            )
+        except tk.TclError:
+            pass
+
+    def _on_git_ref_toggle(self):
+        changed = bool(self.var_changed_only.get())
+        include_diff = bool(self.var_include_diff.get())
+        try:
+            self.entry_changed_base.configure(
+                state="normal" if (changed or include_diff) else "disabled"
+            )
+            self.chk_include_diff.configure(state="normal")
+        except tk.TclError:
+            pass
+
+    def _update_folder_button_state(self):
+        raw = self.var_directory.get().strip()
+        directory = os.path.abspath(os.path.expanduser(raw)) if raw else ""
+        enabled = bool(directory) and os.path.isdir(directory) and not self.running
+        try:
+            self.btn_folder.configure(state="normal" if enabled else "disabled")
+        except (tk.TclError, AttributeError):
+            pass
 
     def _load_defaults(self):
         parser = self.core.build_parser()
-        self.var_extensions.set(parser.get_default("extensions") or "")
-        self.var_exclude.set(parser.get_default("exclude") or "")
+        d_extensions = parser.get_default("extensions") or ""
+        d_exclude = parser.get_default("exclude") or ""
+        d_threshold = float(parser.get_default("similarity_threshold") or 0.0)
+        d_max_read = int(parser.get_default("max_read_size") or 0)
+        d_max_sim = int(parser.get_default("max_sim_size") or 0)
+        d_max_files = int(parser.get_default("max_files") or 0)
+        d_max_depth = int(parser.get_default("max_depth") or 0)
+        d_max_total = int(parser.get_default("max_total_size") or 0)
+        d_simplify = parser.get_default("simplify") or "none"
+
+        self._defaults = {
+            "output": "summary.txt",
+            "extensions": d_extensions,
+            "exclude": d_exclude,
+            "simplify": d_simplify,
+            "threshold": d_threshold,
+            "max_read": d_max_read,
+            "max_sim": d_max_sim,
+            "max_files": d_max_files,
+            "max_depth": d_max_depth,
+            "max_total": d_max_total,
+        }
+
+        self.var_extensions.set(d_extensions)
+        self.var_exclude.set(d_exclude)
         self.var_threshold.set(str(parser.get_default("similarity_threshold") or "0.90"))
-        self.var_max_read.set(str(parser.get_default("max_read_size") or 0))
-        self.var_max_sim.set(str(parser.get_default("max_sim_size") or 1024 * 1024))
+        self.var_max_read.set(str(d_max_read))
+        self.var_max_sim.set(str(d_max_sim or 1024 * 1024))
         self.var_format.set(parser.get_default("format") or "markdown")
         self.var_token_budget.set(str(parser.get_default("token_budget") or 0))
         self.var_token_encoding.set(
@@ -3145,12 +4632,11 @@ class SummaryGUI:
         split_default = parser.get_default("split_size") or 0
         self.var_split_size.set("" if not split_default else str(split_default))
         self.var_content_rules.set("")
-        self.var_max_files.set(str(parser.get_default("max_files") or 0))
-        self.var_max_depth.set(str(parser.get_default("max_depth") or 12))
-        max_total_default = parser.get_default("max_total_size") or 0
+        self.var_max_files.set(str(d_max_files))
+        self.var_max_depth.set(str(d_max_depth))
         # 显示成 8.00 MB 而不是裸字节 8388608：parse_size_arg 能原样解析回来（已实测往返一致）
         self.var_max_total_size.set(
-            "" if not max_total_default else self.core.human_size(max_total_default)
+            "" if not d_max_total else self.core.human_size(d_max_total)
         )
         self.var_secret_scan.set(not bool(parser.get_default("no_secret_check")))
         self.var_secret_action.set(parser.get_default("secret_action") or "redact")
@@ -3277,11 +4763,38 @@ class SummaryGUI:
         )
         if self._exclude_tab_is_active():
             self._schedule_exclude_refresh(500)
+        self._update_folder_button_state()
+        self._update_tab_titles()
+
+    def _cancel_exclude_text_refresh(self):
+        if self._exclude_text_after_id is not None:
+            try:
+                self.root.after_cancel(self._exclude_text_after_id)
+            except tk.TclError:
+                pass
+            self._exclude_text_after_id = None
 
     def _on_exclude_text_changed(self, *_):
         if self.closed or self._exclude_internal_update:
             return
-        if self._preview_popup is not None and not self._popup_applying:
+        # 必须在调度前采样 _popup_applying：定时器触发时 finally 早已把它复位为 False
+        if not self._popup_applying:
+            self._exclude_pending_popup_sync = True
+        self._cancel_exclude_text_refresh()
+        try:
+            self._exclude_text_after_id = self.root.after(
+                220, self._run_exclude_text_changed
+            )
+        except tk.TclError:
+            self._exclude_text_after_id = None
+
+    def _run_exclude_text_changed(self):
+        self._exclude_text_after_id = None
+        sync_popup = self._exclude_pending_popup_sync
+        self._exclude_pending_popup_sync = False
+        if self.closed or self._exclude_internal_update:
+            return
+        if sync_popup and self._preview_popup is not None:
             # 用户在别处手动改了「排除项」：同步弹窗勾选状态，避免把已删除的规则写回
             self._sync_preview_popup_selection()
             self._populate_preview_popup()
@@ -3330,7 +4843,6 @@ class SummaryGUI:
             ):
                 return
             self._populate_exclude_tree()
-            self._refresh_exclude_states()
 
         try:
             self._exclude_filter_after_id = self.root.after(140, run)
@@ -3377,7 +4889,6 @@ class SummaryGUI:
                 pass
             self._exclude_poll_after_id = None
         self._exclude_scanning = False
-        self._exclude_scan_result = None
 
     def _set_exclude_placeholder(self, text):
         tree = self.exclude_tree
@@ -3387,6 +4898,8 @@ class SummaryGUI:
             values=("", "", ""), tags=("placeholder",),
         )
         self._exclude_visible_dirs = []
+        self._exclude_visible_set = set()
+        self._exclude_loaded_dirs = set()
 
     def _refresh_exclude_tree(self):
         if self.closed:
@@ -3424,7 +4937,6 @@ class SummaryGUI:
 
         self._exclude_root_dir = directory
         self._exclude_scanning = True
-        self._exclude_scan_result = None
         self._exclude_scan_progress = 0
         self._exclude_stale_during_scan = False
         generation = self._exclude_generation
@@ -3476,7 +4988,10 @@ class SummaryGUI:
                 "exclude_text": exclude_text,
                 "error": str(exc),
             }
-        self._exclude_scan_result = result
+        try:
+            self.queue.put(("exclude", result))
+        except Exception:
+            pass
 
     def _schedule_exclude_poll(self):
         if self.closed or not self._exclude_scanning:
@@ -3490,10 +5005,6 @@ class SummaryGUI:
         self._exclude_poll_after_id = None
         if self.closed or not self._exclude_scanning:
             return
-        result = self._exclude_scan_result
-        if result is not None and result.get("generation") == self._exclude_generation:
-            self._finish_exclude_scan(result)
-            return
         progress = self._exclude_scan_progress
         if progress:
             self.exclude_summary.set(
@@ -3501,10 +5012,22 @@ class SummaryGUI:
             )
         self._schedule_exclude_poll()
 
+    def _on_exclude_scan_done(self, payload):
+        if self.closed or not self._exclude_scanning:
+            return
+        if payload.get("generation") != self._exclude_generation:
+            return
+        self._finish_exclude_scan(payload)
+
     def _finish_exclude_scan(self, result):
         self._exclude_scanning = False
         self._exclude_scan_cancel = None
-        self._exclude_scan_result = None
+        if self._exclude_poll_after_id is not None:
+            try:
+                self.root.after_cancel(self._exclude_poll_after_id)
+            except tk.TclError:
+                pass
+            self._exclude_poll_after_id = None
         if result.get("cancelled"):
             return
         if result.get("error"):
@@ -3581,7 +5104,6 @@ class SummaryGUI:
         )
         self._exclude_selected = self._derive_exclude_selected(self.var_exclude.get())
         self._populate_exclude_tree()
-        self._refresh_exclude_states()
         self._update_exclude_summary()
         if stale_text:
             self.exclude_hint_label.configure(
@@ -3621,53 +5143,127 @@ class SummaryGUI:
             parent = self._exclude_parent_of.get(parent, "")
         return False
 
+    def _compute_exclude_state_maps(self):
+        covered = {}
+        for selected_rel in self._exclude_selected:
+            covered[selected_rel] = "excluded"
+            stack = [selected_rel]
+            while stack:
+                current = stack.pop()
+                for child in self._exclude_children.get(current, []):
+                    covered[child] = "blocked"
+                    stack.append(child)
+        partial = set()
+        for selected_rel in self._exclude_selected:
+            parent = self._exclude_parent_of.get(selected_rel, "")
+            while parent and parent not in covered and parent not in partial:
+                partial.add(parent)
+                parent = self._exclude_parent_of.get(parent, "")
+        return covered, partial
+
+    def _exclude_row_display(self, rel, covered, partial):
+        name = rel.rsplit("/", 1)[-1] + "/"
+        files, subdirs = self._exclude_counts.get(rel, (None, None))
+        files_text = "—" if files is None else f"{files:,}"
+        subdirs_text = "—" if subdirs is None else f"{subdirs:,}"
+        if rel in self._exclude_selected:
+            text, state, tag = "☑ " + name, "已排除", "excluded"
+        elif covered.get(rel) == "blocked":
+            text, state, tag = "☑ " + name, "随上级排除", "blocked"
+        elif rel in partial:
+            text, state, tag = "⊟ " + name, "部分排除", "partial"
+        else:
+            text, state, tag = "☐ " + name, "未排除", "normal"
+        return text, (files_text, subdirs_text, state), (tag,)
+
+    def _exclude_root_state_text(self):
+        if self._exclude_dirty:
+            return "待刷新"
+        if self._exclude_selected:
+            return f"已排除 {len(self._exclude_selected):,} 个"
+        return "未排除"
+
     def _populate_exclude_tree(self):
         tree = self.exclude_tree
         tree.delete(*tree.get_children(""))
         self._exclude_visible_dirs = []
+        self._exclude_visible_set = set()
+        self._exclude_loaded_dirs = set()
         if not self._exclude_dirs or not self._exclude_root_dir:
             return
         root_dir = self._exclude_root_dir
         root_name = os.path.basename(os.path.normpath(root_dir)) or root_dir
         if not root_name.endswith(("/", "\\")):
             root_name += "/"
+        root_files, root_subdirs = self._exclude_counts.get("", (0, 0))
         root_iid = "__root__"
         tree.insert(
             "", "end", iid=root_iid, text=root_name,
-            values=("", "", ""), open=True, tags=("folder",),
+            values=(f"{root_files:,}", f"{root_subdirs:,}", self._exclude_root_state_text()),
+            open=True, tags=("folder",),
         )
         filter_text = self.exclude_filter_var.get().strip().casefold()
         visible = self._compute_visible_exclude_dirs(filter_text)
         self._exclude_visible_dirs = visible
+        self._exclude_visible_set = set(visible)
         if filter_text and not visible:
             tree.insert(
                 root_iid, "end", iid="__placeholder__", text="没有匹配的目录。",
                 values=("", "", ""), tags=("placeholder",),
             )
             return
-        visible_set = set(visible)
-        # 用显式栈（而非递归）填充目录树，避免极深的目录链触发 RecursionError。
-        stack = [("", root_iid, 0)]
-        while stack:
-            parent_rel, parent_iid, depth = stack.pop()
-            children = [
-                rel
-                for rel in self._exclude_children.get(parent_rel, [])
-                if rel in visible_set
-            ]
-            for rel in children:
-                name = rel.rsplit("/", 1)[-1]
-                files, subdirs = self._exclude_counts.get(rel, (None, None))
-                files_text = "—" if files is None else f"{files:,}"
-                subdirs_text = "—" if subdirs is None else f"{subdirs:,}"
-                iid = "d:" + rel
-                tree.insert(
-                    parent_iid, "end", iid=iid, text="☐ " + name + "/",
-                    values=(files_text, subdirs_text, "未排除"),
-                    open=bool(filter_text) or depth < 1,
-                )
-            for rel in reversed(children):
-                stack.append((rel, "d:" + rel, depth + 1))
+        self._exclude_covered, self._exclude_partial = self._compute_exclude_state_maps()
+        self._load_exclude_dir("")
+
+    def _exclude_has_visible_children(self, rel):
+        visible_set = self._exclude_visible_set
+        return any(
+            child in visible_set
+            for child in self._exclude_children.get(rel, [])
+        )
+
+    def _load_exclude_dir(self, rel):
+        """按需插入目录节点的直接子目录，避免大项目一次性灌满 Treeview。"""
+        if rel in self._exclude_loaded_dirs:
+            return
+        tree = self.exclude_tree
+        parent_iid = "__root__" if rel == "" else "d:" + rel
+        if not tree.exists(parent_iid):
+            return
+        placeholder = "p:" + rel
+        if tree.exists(placeholder):
+            try:
+                tree.delete(placeholder)
+            except tk.TclError:
+                pass
+        filter_text = self.exclude_filter_var.get().strip().casefold()
+        visible_set = self._exclude_visible_set
+        for child in self._exclude_children.get(rel, []):
+            if child not in visible_set:
+                continue
+            text, values, tags = self._exclude_row_display(
+                child, self._exclude_covered, self._exclude_partial
+            )
+            want_open = bool(filter_text) or child.count("/") < 1
+            iid = "d:" + child
+            tree.insert(
+                parent_iid, "end", iid=iid, text=text,
+                values=values, open=want_open, tags=tags,
+            )
+            if self._exclude_has_visible_children(child):
+                if want_open:
+                    self._load_exclude_dir(child)
+                else:
+                    tree.insert(
+                        iid, "end", iid="p:" + child, text="",
+                        values=("", "", ""), tags=("placeholder",),
+                    )
+        self._exclude_loaded_dirs.add(rel)
+
+    def _on_exclude_tree_open(self, _event=None):
+        iid = self.exclude_tree.focus()
+        if iid and iid.startswith("d:"):
+            self._load_exclude_dir(iid[2:])
 
     def _compute_visible_exclude_dirs(self, filter_text):
         if not filter_text:
@@ -3685,58 +5281,24 @@ class SummaryGUI:
     def _refresh_exclude_states(self):
         if not self._exclude_dirs:
             return
-        covered = {}
-        for selected_rel in self._exclude_selected:
-            covered[selected_rel] = "excluded"
-            stack = [selected_rel]
-            while stack:
-                current = stack.pop()
-                for child in self._exclude_children.get(current, []):
-                    covered[child] = "blocked"
-                    stack.append(child)
-        partial = set()
-        for selected_rel in self._exclude_selected:
-            parent = self._exclude_parent_of.get(selected_rel, "")
-            while parent and parent not in covered and parent not in partial:
-                partial.add(parent)
-                parent = self._exclude_parent_of.get(parent, "")
-
+        covered, partial = self._compute_exclude_state_maps()
+        self._exclude_covered = covered
+        self._exclude_partial = partial
         for rel in self._exclude_visible_dirs:
             iid = "d:" + rel
             if not self.exclude_tree.exists(iid):
                 continue
-            name = rel.rsplit("/", 1)[-1] + "/"
-            files, subdirs = self._exclude_counts.get(rel, (None, None))
-            files_text = "—" if files is None else f"{files:,}"
-            subdirs_text = "—" if subdirs is None else f"{subdirs:,}"
-            if rel in self._exclude_selected:
-                text, state, tag = "☑ " + name, "已排除", "excluded"
-            elif covered.get(rel) == "blocked":
-                text, state, tag = "☑ " + name, "随上级排除", "blocked"
-            elif rel in partial:
-                text, state, tag = "⊟ " + name, "部分排除", "partial"
-            else:
-                text, state, tag = "☐ " + name, "未排除", "normal"
+            text, values, tags = self._exclude_row_display(rel, covered, partial)
             try:
-                self.exclude_tree.item(
-                    iid, text=text, values=(files_text, subdirs_text, state),
-                    tags=(tag,),
-                )
+                self.exclude_tree.item(iid, text=text, values=values, tags=tags)
             except tk.TclError:
                 pass
-
         if self.exclude_tree.exists("__root__"):
             root_files, root_subdirs = self._exclude_counts.get("", (0, 0))
-            if self._exclude_dirty:
-                root_state = "待刷新"
-            elif self._exclude_selected:
-                root_state = f"已排除 {len(self._exclude_selected):,} 个"
-            else:
-                root_state = "未排除"
             try:
                 self.exclude_tree.item(
                     "__root__",
-                    values=(f"{root_files:,}", f"{root_subdirs:,}", root_state),
+                    values=(f"{root_files:,}", f"{root_subdirs:,}", self._exclude_root_state_text()),
                 )
             except tk.TclError:
                 pass
@@ -3755,11 +5317,14 @@ class SummaryGUI:
             self.exclude_summary_label.configure(
                 fg=WARN if self._exclude_selected else MUTED
             )
+        self._update_tab_titles()
 
     def _apply_exclude_selection(self):
         new_text = merge_exclude_text(
             self.core, self.var_exclude.get(), self._exclude_selected
         )
+        self._cancel_exclude_text_refresh()
+        self._exclude_pending_popup_sync = False
         self._exclude_internal_update = True
         try:
             self.var_exclude.set(new_text)
@@ -3817,9 +5382,19 @@ class SummaryGUI:
         if region in ("heading", "separator"):
             return None
         iid = self.exclude_tree.identify_row(event.y)
-        if not iid or not iid.startswith("d:"):
-            return None
         if region == "indicator":
+            if iid and iid.startswith("d:"):
+                rel = iid[2:]
+                try:
+                    opened = bool(self.exclude_tree.item(iid, "open"))
+                    if not opened:
+                        self._load_exclude_dir(rel)
+                    self.exclude_tree.item(iid, open=not opened)
+                except tk.TclError:
+                    pass
+                return "break"
+            return None
+        if not iid or not iid.startswith("d:"):
             return None
         self.exclude_tree.focus(iid)
         self.exclude_tree.selection_set(iid)
@@ -3834,15 +5409,24 @@ class SummaryGUI:
         return None
 
     def _expand_exclude_all(self):
-        if self.exclude_tree.exists("__root__"):
-            self.exclude_tree.item("__root__", open=True)
+        tree = self.exclude_tree
+        if tree.exists("__root__"):
+            tree.item("__root__", open=True)
+        if not self._exclude_visible_dirs:
+            return
+        self._load_exclude_dir("")
         for rel in self._exclude_visible_dirs:
+            parent = self._exclude_parent_of.get(rel, "")
+            if parent:
+                self._load_exclude_dir(parent)
             iid = "d:" + rel
-            if self.exclude_tree.exists(iid):
-                try:
-                    self.exclude_tree.item(iid, open=True)
-                except tk.TclError:
-                    pass
+            if not tree.exists(iid):
+                continue
+            self._load_exclude_dir(rel)
+            try:
+                tree.item(iid, open=True)
+            except tk.TclError:
+                pass
 
     def _collapse_exclude_all(self):
         for rel in self._exclude_visible_dirs:
@@ -3854,31 +5438,61 @@ class SummaryGUI:
                     pass
 
     def _browse_output(self):
-        directory = self.var_directory.get().strip()
-        initial = directory if directory and os.path.isdir(directory) else os.getcwd()
-        chosen = filedialog.asksaveasfilename(
-            title="选择 summary 输出位置",
-            initialdir=initial,
-            initialfile=os.path.basename(self.var_output.get().strip() or "summary.txt"),
-            defaultextension=".txt",
-            filetypes=[("Text", "*.txt"), ("All files", "*.*")],
-        )
-        if chosen:
-            self.var_output.set(os.path.normpath(chosen))
+        try:
+            fmt = self.var_format.get().strip() or "markdown"
+            specs = {
+                "markdown": (
+                    ".md",
+                    [("Markdown", "*.md *.markdown"), ("Text", "*.txt"), ("All files", "*.*")],
+                ),
+                "xml": (".xml", [("XML", "*.xml"), ("All files", "*.*")]),
+                "json": (".json", [("JSON", "*.json"), ("All files", "*.*")]),
+            }
+            default_ext, filetypes = specs.get(fmt, specs["markdown"])
+            current_name = os.path.basename(self.var_output.get().strip() or "")
+            if not current_name or current_name.lower() == "summary.txt":
+                initial_name = "summary" + default_ext
+            elif not current_name.lower().endswith(default_ext):
+                initial_name = os.path.splitext(current_name)[0] + default_ext
+            else:
+                initial_name = current_name
+
+            directory = self.var_directory.get().strip()
+            initial = directory if directory and os.path.isdir(directory) else os.getcwd()
+            chosen = filedialog.asksaveasfilename(
+                title="选择 summary 输出位置",
+                initialdir=initial,
+                initialfile=initial_name,
+                defaultextension=default_ext,
+                filetypes=filetypes,
+            )
+            if chosen:
+                self.var_output.set(os.path.normpath(chosen))
+        except tk.TclError:
+            pass
 
     # ------------------------------------------------------------------
     # 参数收集与运行
     # ------------------------------------------------------------------
     def _collect_argv(self):
-        directory = os.path.abspath(os.path.expanduser(self.var_directory.get().strip()))
-        if not directory or not os.path.isdir(directory):
+        raw_directory = self.var_directory.get().strip()
+        if not raw_directory:
+            raise ValueError("请先选择项目目录。")
+        directory = os.path.abspath(os.path.expanduser(raw_directory))
+        if not os.path.isdir(directory):
             raise ValueError("请选择一个存在的项目目录。")
 
         extensions = self.var_extensions.get().strip()
         if not extensions:
             raise ValueError("扩展名不能为空。")
 
-        output = self.var_output.get().strip() or "summary.txt"
+        raw_output = self.var_output.get().strip()
+        if raw_output == "-":
+            raise ValueError(
+                "输出路径 '-'（stdout）仅支持命令行；图形界面请填写输出文件名，"
+                "或勾选「仅复制到剪贴板」。"
+            )
+        output = raw_output or "summary.txt"
         output = os.path.expanduser(output)
         if not os.path.isabs(output):
             output = os.path.join(directory, output)
@@ -3962,17 +5576,17 @@ class SummaryGUI:
         # 逐项与 argparse 默认值比对：只有用户真正改过的参数才传给核心。
         # 否则 GUI 会把 .ai-summary.json 里的 output / extensions / exclude / simplify /
         # 阈值 / 读取上限统统按"命令行优先级"覆盖掉，项目配置永远不生效。
-        parser = self.core.build_parser()
-        d_output = "summary.txt"
-        d_extensions = parser.get_default("extensions") or ""
-        d_exclude = parser.get_default("exclude") or ""
-        d_simplify = parser.get_default("simplify") or "none"
-        d_threshold = float(parser.get_default("similarity_threshold") or 0.0)
-        d_max_read = int(parser.get_default("max_read_size") or 0)
-        d_max_sim = int(parser.get_default("max_sim_size") or 0)
-        d_max_files = int(parser.get_default("max_files") or 0)
-        d_max_depth = int(parser.get_default("max_depth") or 0)
-        d_max_total = int(parser.get_default("max_total_size") or 0)
+        d = self._defaults
+        d_output = d["output"]
+        d_extensions = d["extensions"]
+        d_exclude = d["exclude"]
+        d_simplify = d["simplify"]
+        d_threshold = d["threshold"]
+        d_max_read = d["max_read"]
+        d_max_sim = d["max_sim"]
+        d_max_files = d["max_files"]
+        d_max_depth = d["max_depth"]
+        d_max_total = d["max_total"]
 
         argv = ["-d", directory, "--no-color"]
 
@@ -4068,6 +5682,15 @@ class SummaryGUI:
         clipboard_only = state["clipboard_only"]
         output = state["output"]
         effective_args = state["args"]
+        if state.get("stdout_mode") and not clipboard_only:
+            self._update_config_hint(state)
+            messagebox.showerror(
+                "不支持的输出方式",
+                "当前生效配置的输出路径为 '-'（stdout），图形界面不支持标准输出模式。\n"
+                "请在输出路径中填写文件名，或勾选「仅复制到剪贴板」。",
+                parent=self.root,
+            )
+            return
         self._update_config_hint(state)
 
         conflict = False
@@ -4104,7 +5727,7 @@ class SummaryGUI:
         self._clear_log()
         self._append(f"$ python summarize_text_forAI.py {' '.join(self._quote(a) for a in argv)}\n\n")
         self._set_status("正在运行…", ACCENT)
-        self.tabs.tab(self.log_tab, text="  运行日志 ●  ")
+        self._update_tab_titles()
         self.tabs.select(self.log_tab)
         self.btn_run.configure(state="disabled")
         self.btn_open.configure(state="disabled")
@@ -4126,6 +5749,7 @@ class SummaryGUI:
                     rc = self.core.main(argv)
                 finally:
                     self.core.clear_active_progress()
+                    writer.flush()
         except SystemExit as exc:
             rc = exc.code if isinstance(exc.code, int) else 1
         except BaseException:
@@ -4149,7 +5773,7 @@ class SummaryGUI:
         self.running = False
         self._progress_stop()
         self.btn_run.configure(state="normal")
-        self.tabs.tab(self.log_tab, text="  运行日志  ")
+        self._update_tab_titles()
         rc = result["rc"]
         output = result["output"]
         elapsed = result["elapsed"]
@@ -4161,10 +5785,9 @@ class SummaryGUI:
         exists = bool(output) and os.path.isfile(output) and not clipboard_only
         if exists:
             self.btn_open.configure(state="normal")
-            self.btn_folder.configure(state="normal")
         else:
             self.btn_open.configure(state="disabled")
-            self.btn_folder.configure(state="disabled")
+        self._update_folder_button_state()
 
         if rc == 0 and clipboard_only:
             self._set_status(f"已复制剪贴板（未写文件），用时 {elapsed:.1f}s", SUCCESS)
@@ -4220,19 +5843,32 @@ class SummaryGUI:
         return f'"{text}"' if any(ch.isspace() for ch in text) else text
 
     def _classify_log_tag(self, text):
-        stripped = text.lstrip()
-        if (
-            "✗" in text
-            or "Traceback" in text
-            or stripped.startswith("ERROR")
-            or "error:" in stripped.lower()
-        ):
-            return "error"
-        if stripped.startswith("! "):
-            return "warn"
-        if stripped.startswith("✓"):
-            return "ok"
-        return None
+        tag = None
+        for raw in str(text).splitlines():
+            stripped = raw.strip()
+            if not stripped:
+                continue
+            lowered = stripped.lower()
+            if (
+                stripped.startswith("✗")
+                or stripped.startswith("Traceback")
+                or stripped.startswith("ERROR")
+                or stripped.startswith("Error:")
+                or lowered.startswith("error:")
+                or stripped.startswith("错误")
+            ):
+                return "error"
+            if tag is None:
+                if (
+                    stripped.startswith("! ")
+                    or stripped.startswith("WARN")
+                    or stripped.startswith("Warning:")
+                    or stripped.startswith("警告")
+                ):
+                    tag = "warn"
+                elif stripped.startswith("✓") or stripped.startswith("OK"):
+                    tag = "ok"
+        return tag
 
     def _append(self, text, tag=None):
         if text:
@@ -4241,22 +5877,53 @@ class SummaryGUI:
     def _append_batch(self, items):
         if not items:
             return
-        self.log.configure(state="normal")
+        merged = []
         for text, tag in items:
-            clean = ANSI_RE.sub("", text)
+            clean = ANSI_RE.sub("", text) if "\x1b" in text else text
             if not clean:
                 continue
-            if tag:
-                self.log.insert("end", clean, tag)
+            if merged and merged[-1][1] == tag:
+                merged[-1][0].append(clean)
             else:
-                self.log.insert("end", clean)
-        self.log.see("end")
+                merged.append([[clean], tag])
+        if not merged:
+            return
+        try:
+            near_bottom = self.log.yview()[1] >= 0.999
+        except tk.TclError:
+            near_bottom = True
+        self.log.configure(state="normal")
+        for parts, tag in merged:
+            chunk = "".join(parts)
+            if tag:
+                self.log.insert("end", chunk, tag)
+            else:
+                self.log.insert("end", chunk)
+        total_lines = int(self.log.index("end-1c").split(".")[0])
+        if total_lines > MAX_LOG_LINES:
+            excess = total_lines - MAX_LOG_LINES
+            self.log.delete("1.0", f"{excess + 1}.0")
+        if near_bottom:
+            self.log.see("end")
         self.log.configure(state="disabled")
 
     def _clear_log(self):
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
+
+    def _copy_log(self):
+        try:
+            content = self.log.get("1.0", "end-1c")
+            if not content:
+                self._set_status("日志为空，没有可复制的内容", MUTED)
+                return
+            self.root.clipboard_clear()
+            self.root.clipboard_append(content)
+            self.root.update_idletasks()
+            self._set_status("已复制日志到剪贴板", SUCCESS)
+        except tk.TclError as exc:
+            messagebox.showerror("复制失败", str(exc), parent=self.root)
 
     def _poll_queue(self):
         out_batch = []
@@ -4278,6 +5945,10 @@ class SummaryGUI:
                         self._on_done(payload)
                     elif kind == "preview":
                         self._on_preview_done(payload)
+                    elif kind == "smart":
+                        self._on_smart_analyzed(payload)
+                    elif kind == "exclude":
+                        self._on_exclude_scan_done(payload)
             more_pending = not self.queue.empty()
         except queue.Empty:
             pass
@@ -4316,6 +5987,14 @@ class SummaryGUI:
             ):
                 return
         self.closed = True
+        try:
+            _ToolTip._hide()
+        except Exception:
+            pass
+        try:
+            self._close_smart_dialog()
+        except Exception:
+            pass
         self._cancel_scheduled_exclude_refresh()
         if self._exclude_scan_cancel is not None:
             self._exclude_scan_cancel.set()
@@ -4323,6 +6002,8 @@ class SummaryGUI:
         for attr in (
             "_exclude_poll_after_id",
             "_exclude_filter_after_id",
+            "_exclude_text_after_id",
+            "_popup_filter_after_id",
             "_config_hint_after_id",
         ):
             after_id = getattr(self, attr, None)
